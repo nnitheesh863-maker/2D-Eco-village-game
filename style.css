@@ -287,6 +287,12 @@ body {
   cursor: pointer;
 }
 
+.setting-range {
+  width: 120px;
+  accent-color: var(--accent-green);
+  cursor: pointer;
+}
+
 .mini-danger-btn {
   padding: 5px 12px;
   border-radius: 8px;

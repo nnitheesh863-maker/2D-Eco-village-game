@@ -79,6 +79,14 @@
             <span>Warm Sunlight &amp; Evening Glow</span>
             <input type="checkbox" id="set-sunlight" class="setting-toggle" checked />
           </label>
+          <label class="setting-row">
+            <span>Background Music (Mute)</span>
+            <input type="checkbox" id="set-music-mute" class="setting-toggle" />
+          </label>
+          <label class="setting-row">
+            <span>Music Volume <strong id="set-volume-label">35%</strong></span>
+            <input type="range" id="set-music-volume" class="setting-range" min="0" max="100" value="35" />
+          </label>
           <div class="setting-row">
             <span>Village Save Data</span>
             <button id="btn-menu-clear-save" class="mini-danger-btn">Reset Save</button>
@@ -185,6 +193,7 @@
         <button id="btn-save" class="ctrl-btn" title="Save Town">💾</button>
         <button id="btn-reset" class="ctrl-btn danger" title="New Town">🔄</button>
         <button id="btn-toggle-dashboard" class="ctrl-btn active" title="Ecosystem Dashboard">📊</button>
+        <button id="btn-toggle-music" class="ctrl-btn" title="Mute / Unmute Music">🔊</button>
         <button id="btn-open-menu" class="ctrl-btn" title="Main Menu">🏠</button>
         <button id="btn-help" class="ctrl-btn" title="Guide">❓</button>
       </div>

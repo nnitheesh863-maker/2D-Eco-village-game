@@ -679,6 +679,7 @@
       this.level1Done = false;
       this.level2Done = false;
       this.level3Done = false;
+      this.level3HoldProgress = 0; // 0..1 (1 full in-game day)
       this.tipDismissed = false;
       this.ecoScore = 94;
       this.flows = { coins: 0, wood: 0, materials: 0, food: 0, water: 0 };
@@ -865,6 +866,15 @@
         population: this.population,
         day: this.day,
         dayProgress: this.dayProgress,
+        level: this.level || 1,
+        level1Done: Boolean(this.level1Done),
+        level2Done: Boolean(this.level2Done),
+        level3Done: Boolean(this.level3Done),
+        level3HoldProgress: this.level3HoldProgress || 0,
+        builtCount: this.builtCount || 0,
+        upgradedCount: this.upgradedCount || 0,
+        gatheredCount: this.gatheredCount || 0,
+        demolishedCount: this.demolishedCount || 0,
         activeEvent: this.activeEvent ? this.activeEvent.id : null,
         eventDaysLeft: this.eventDaysLeft,
         logs: this.logs,
@@ -882,6 +892,15 @@
       this.population = Math.max(2, data.population || 3);
       this.day = data.day || 1;
       this.dayProgress = data.dayProgress ?? 0.16;
+      this.level = data.level || 1;
+      this.level1Done = Boolean(data.level1Done);
+      this.level2Done = Boolean(data.level2Done);
+      this.level3Done = Boolean(data.level3Done);
+      this.level3HoldProgress = data.level3HoldProgress || 0;
+      this.builtCount = data.builtCount || 0;
+      this.upgradedCount = data.upgradedCount || 0;
+      this.gatheredCount = data.gatheredCount || 0;
+      this.demolishedCount = data.demolishedCount || 0;
       this.eventDaysLeft = data.eventDaysLeft || 0;
       this.activeEvent = data.activeEvent
         ? CONFIG.EVENTS.find((e) => e.id === data.activeEvent) || null
@@ -1611,18 +1630,26 @@
           this.advanceToLevel(3);
         }
       } else if (s.level === 3 && !s.level3Done) {
-        if (
+        const allMet =
           legacyLeft === 0 &&
           upgradedTotal >= 3 &&
           s.ecoScore >= 88 &&
           (s.biodiversity ?? 0) >= 85 &&
           (s.happiness ?? 0) >= 85 &&
-          s.pollution <= 12
-        ) {
-          s.level3Done = true;
-          s.addLog("🏆 VICTORY! You created a thriving Verdant Utopia!");
-          this.notifyVillagers("🏆", 4.5);
-          this.bus.emit("level:unlocked", 4); // 4 = Grand Victory
+          s.pollution <= 12;
+
+        if (allMet) {
+          // Hold targets for 1 full in-game day (~30s at 1x) to achieve Victory
+          const step = CONFIG.TICK_INTERVAL_SEC / CONFIG.DAY_DURATION_SEC;
+          s.level3HoldProgress = Math.min(1, (s.level3HoldProgress || 0) + step);
+          if (s.level3HoldProgress >= 1) {
+            s.level3Done = true;
+            s.addLog("🏆 VICTORY! You sustained a thriving Verdant Utopia!");
+            this.notifyVillagers("🏆", 4.5);
+            this.bus.emit("level:unlocked", 4); // 4 = Grand Victory
+          }
+        } else {
+          s.level3HoldProgress = Math.max(0, (s.level3HoldProgress || 0) - 0.02);
         }
       }
     }
@@ -3923,11 +3950,13 @@
         ];
       } else {
         if (titleEl) titleEl.textContent = "🏆 Level 3 Victory Goals";
+        const holdPct = Math.round((s.level3HoldProgress || 0) * 100);
         g = [
           { label: `🧹 Clear Smokestacks (${legacyLeft} left)`, done: legacyLeft === 0, icon: "🏭", tip: "Level 3: Remove all 3 polluting Old Smokestacks!" },
           { label: `⬆️ Upgrade 3 Bldgs (${upgradedTotal}/3)`, done: upgradedTotal >= 3, icon: "⬆️", tip: "Upgrades: Upgrade at least 3 eco buildings to Lv.2+!" },
           { label: "🌿 Health ≥88% • Poll ≤12%", done: s.ecoScore >= 88 && s.pollution <= 12, icon: "🌿", tip: "Sanctuary: Achieve peak clean air & Environmental Health!" },
-          { label: "🦋 Bio ≥85% • Happy ≥85%", done: (s.biodiversity ?? 0) >= 85 && (s.happiness ?? 0) >= 85, icon: "🦋", tip: "Utopia: Add Apiaries, Parks & Tree Groves for peak Biodiversity & Joy!" }
+          { label: "🦋 Bio ≥85% • Happy ≥85%", done: (s.biodiversity ?? 0) >= 85 && (s.happiness ?? 0) >= 85, icon: "🦋", tip: "Utopia: Add Apiaries, Parks & Tree Groves for peak Biodiversity & Joy!" },
+          { label: `⏳ Sustain 1 Day (${holdPct}%)`, done: s.level3Done || holdPct >= 100, icon: "⏳", tip: "Hold all Level 3 targets steadily for 1 full day to win!" }
         ];
       }
 
@@ -4174,7 +4203,7 @@
     }
 
     loadSettings() {
-      const defaults = { defaultSpeed: 1, ambientLife: true, sunlight: true };
+      const defaults = { defaultSpeed: 1, ambientLife: true, sunlight: true, musicMute: false, musicVolume: 35 };
       try {
         const saved = JSON.parse(localStorage.getItem(this.SETTINGS_KEY) || "null");
         this.game.state.settings = { ...defaults, ...saved };
@@ -4186,6 +4215,17 @@
       this.el.defaultSpeed.value = String(s.defaultSpeed);
       this.el.ambientLife.checked = s.ambientLife;
       this.el.sunlight.checked = s.sunlight;
+
+      const muteEl = document.getElementById("set-music-mute");
+      const volEl = document.getElementById("set-music-volume");
+      const volLbl = document.getElementById("set-volume-label");
+      const hudBtn = document.getElementById("btn-toggle-music");
+      if (muteEl) muteEl.checked = Boolean(s.musicMute);
+      if (volEl) volEl.value = String(s.musicVolume ?? 35);
+      if (volLbl) volLbl.textContent = `${s.musicVolume ?? 35}%`;
+      if (hudBtn) hudBtn.textContent = s.musicMute ? "🔇" : "🔊";
+
+      this.game.audio?.setPreferences(Boolean(s.musicMute), (s.musicVolume ?? 35) / 100);
     }
 
     saveSettings() {
@@ -4230,6 +4270,39 @@
         this.saveSettings();
       });
 
+      const muteEl = document.getElementById("set-music-mute");
+      const volEl = document.getElementById("set-music-volume");
+      const volLbl = document.getElementById("set-volume-label");
+      const hudBtn = document.getElementById("btn-toggle-music");
+
+      const syncAudioUI = () => {
+        const s = this.game.state.settings;
+        if (muteEl) muteEl.checked = Boolean(s.musicMute);
+        if (volLbl) volLbl.textContent = `${s.musicVolume ?? 35}%`;
+        if (hudBtn) hudBtn.textContent = s.musicMute ? "🔇" : "🔊";
+        this.game.audio?.setPreferences(Boolean(s.musicMute), (s.musicVolume ?? 35) / 100);
+      };
+
+      muteEl?.addEventListener("change", (e) => {
+        this.game.state.settings.musicMute = e.target.checked;
+        this.saveSettings();
+        syncAudioUI();
+      });
+      volEl?.addEventListener("input", (e) => {
+        this.game.state.settings.musicVolume = Number(e.target.value);
+        if (this.game.state.settings.musicVolume > 0 && this.game.state.settings.musicMute) {
+          this.game.state.settings.musicMute = false;
+        }
+        this.saveSettings();
+        syncAudioUI();
+      });
+      hudBtn?.addEventListener("click", () => {
+        this.game.audio?.unlock();
+        this.game.state.settings.musicMute = !this.game.state.settings.musicMute;
+        this.saveSettings();
+        syncAudioUI();
+      });
+
       document.getElementById("btn-menu-clear-save").addEventListener("click", () => {
         localStorage.removeItem(CONFIG.STORAGE_KEY);
         this.game.state.reset(true);
@@ -4254,12 +4327,187 @@
   }
 
   /* ------------------------------------------------------------------------
+     11b. AudioManager — Peaceful Countryside Guitar, Piano, Birdsong & Breeze
+     ------------------------------------------------------------------------ */
+  class AudioManager {
+    constructor() {
+      this.ctx = null;
+      this.masterGain = null;
+      this.breezeGain = null;
+      this.started = false;
+      this.muted = false;
+      this.volume = 0.35;
+      this.loopTimer = null;
+      this.birdTimer = null;
+      this.step = 0;
+
+      // Warm G-major pastoral chord progression (Hz): G, Em, C, D
+      this.chords = [
+        [196.0, 246.94, 293.66, 392.0],
+        [164.81, 196.0, 246.94, 329.63],
+        [130.81, 196.0, 246.94, 329.63],
+        [146.83, 220.0, 293.66, 369.99]
+      ];
+      this.melody = [587.33, 659.25, 587.33, 493.88, 523.25, 493.88, 440.0, 392.0];
+    }
+
+    unlock() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : this.volume * 0.45;
+        this.masterGain.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      if (!this.started) {
+        this.started = true;
+        this.startNatureBreeze();
+        this.startMusicLoop();
+        this.startBirdsong();
+      }
+    }
+
+    setPreferences(muted, volume) {
+      this.muted = muted;
+      this.volume = Math.max(0, Math.min(1, volume));
+      if (this.masterGain && this.ctx) {
+        const target = this.muted ? 0 : this.volume * 0.45;
+        this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+      }
+    }
+
+    startNatureBreeze() {
+      const bufferSize = this.ctx.sampleRate * 3;
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        data[i] = (lastOut + 0.02 * white) / 1.02;
+        lastOut = data[i];
+        data[i] *= 0.8;
+      }
+
+      const source = this.ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 340;
+
+      this.breezeGain = this.ctx.createGain();
+      this.breezeGain.gain.value = 0.06;
+
+      source.connect(filter);
+      filter.connect(this.breezeGain);
+      this.breezeGain.connect(this.masterGain);
+      source.start();
+    }
+
+    playPluck(freq, time, duration = 2.1, gainVal = 0.09) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, time);
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(1400, time);
+      filter.frequency.exponentialRampToValueAtTime(380, time + duration);
+
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(gainVal, time + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(time);
+      osc.stop(time + duration + 0.05);
+    }
+
+    playPiano(freq, time, duration = 2.8, gainVal = 0.055) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, time);
+
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(gainVal, time + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(time);
+      osc.stop(time + duration + 0.05);
+    }
+
+    startMusicLoop() {
+      const beatMs = 950;
+      const playStep = () => {
+        if (!this.ctx || this.ctx.state !== "running") return;
+        const now = this.ctx.currentTime;
+        const chordIdx = Math.floor(this.step / 4) % this.chords.length;
+        const noteIdx = this.step % 4;
+        const chord = this.chords[chordIdx];
+
+        // Gentle acoustic guitar arpeggio
+        this.playPluck(chord[noteIdx], now, 2.2, 0.085);
+        // Soft felt piano note on every 2nd beat
+        if (this.step % 2 === 0) {
+          const mNote = this.melody[Math.floor(this.step / 2) % this.melody.length];
+          this.playPiano(mNote, now + 0.12, 3.0, 0.05);
+        }
+        this.step++;
+      };
+      playStep();
+      this.loopTimer = setInterval(playStep, beatMs);
+    }
+
+    startBirdsong() {
+      const chirp = () => {
+        if (this.ctx && this.ctx.state === "running" && Math.random() < 0.7) {
+          const now = this.ctx.currentTime;
+          const base = 1850 + Math.random() * 650;
+          const count = Math.random() < 0.5 ? 2 : 1;
+          for (let i = 0; i < count; i++) {
+            const t = now + i * 0.16;
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(base, t);
+            osc.frequency.exponentialRampToValueAtTime(base * 1.28, t + 0.07);
+            osc.frequency.exponentialRampToValueAtTime(base * 0.95, t + 0.13);
+
+            g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(0.028, t + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+
+            osc.connect(g);
+            g.connect(this.masterGain);
+            osc.start(t);
+            osc.stop(t + 0.15);
+          }
+        }
+        this.birdTimer = setTimeout(chirp, 3800 + Math.random() * 4800);
+      };
+      this.birdTimer = setTimeout(chirp, 2400);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      12. Game — Bootstrap & Main Loop
      ------------------------------------------------------------------------ */
   class Game {
     constructor() {
       this.canvas = document.getElementById("game-canvas");
       this.bus = new EventBus();
+      this.audio = new AudioManager();
       this.state = new GameState(this.bus);
       this.state.isPlaying = false;
       this.sim = new SimulationSystem(this.state, this.bus);
@@ -4269,6 +4517,15 @@
       this.menu = new MenuManager(this);
       this.initialized = false;
 
+      // Unlock soothing countryside music on first user gesture
+      const unlockOnce = () => {
+        this.audio.unlock();
+        window.removeEventListener("pointerdown", unlockOnce);
+        window.removeEventListener("keydown", unlockOnce);
+      };
+      window.addEventListener("pointerdown", unlockOnce);
+      window.addEventListener("keydown", unlockOnce);
+
       this.bus.on("menu:open", () => this.returnToMenu());
       window.addEventListener("resize", () => this.renderer.resize());
 
@@ -4277,6 +4534,7 @@
     }
 
     startGame() {
+      this.audio.unlock();
       if (!this.initialized) {
         this.loadSavedState();
         this.state.speed = this.state.settings?.defaultSpeed || 1;
