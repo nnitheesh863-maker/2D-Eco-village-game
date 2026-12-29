@@ -569,12 +569,16 @@
       this.props = this.props.filter((p) =>
         !this.buildings.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < CONFIG.BUILDINGS[b.id].radius + p.radius + 14)
       );
+      this.initialTreeCount = Math.max(20, this.props.filter((p) => p.type === "tree").length);
 
       this.resources = { ...CONFIG.INITIAL_RESOURCES };
       this.population = 5; // 3 original tiny villagers + 2 more = 5 tiny people strolling!
       this.popCap = 11;
       this.netEnergy = 0;
       this.pollution = 8;
+      this.biodiversity = 90;
+      this.deforestation = 0;
+      this.overbuilding = 0;
       this.villageWaste = 8;
       this.wasteCapacity = 16;
       this.ecoScore = 94;
@@ -1183,6 +1187,8 @@
       let pollutionScore = 10 + this.state.population * 1.4;
       let villageWaste = Math.max(2, this.state.population * 1.3);
       let wasteCapacity = 0;
+      let bioBuildingBonus = 0;
+      let urbanCount = 0;
       const evEffect = this.state.activeEvent?.effect || null;
 
       for (const b of this.state.buildings) {
@@ -1199,25 +1205,47 @@
         pollutionScore += pDelta < 0 ? pDelta * (1 + (level - 1) * 0.3) : pDelta;
 
         // Track waste generation & recycling capacity
-        if (b.id === "cottage") villageWaste += 2.2;
-        else if (b.id === "hall") villageWaste += 1.8;
+        if (b.id === "cottage") { villageWaste += 2.2; urbanCount += 1; }
+        else if (b.id === "hall") { villageWaste += 1.8; urbanCount += 0.5; }
         else if (b.id === "farm" || b.id === "plantation") villageWaste += 1.0;
 
         if (def.isWaste && def.wasteCapacity) {
           wasteCapacity += def.wasteCapacity * (1 + (level - 1) * 0.45);
+          bioBuildingBonus += 2 + (level - 1);
+        }
+
+        // Biodiversity contribution per building type
+        if (b.id === "garden" || b.id === "apiary" || b.id === "nursery") {
+          bioBuildingBonus += 6 + (level - 1) * 2;
+        } else if (b.id === "plantation" || b.id === "greenhouse") {
+          bioBuildingBonus += 4 + (level - 1);
+        } else if (b.id === "cottage") {
+          bioBuildingBonus -= 2.5;
         }
       }
 
       const treeCount = this.state.props.filter((p) => p.type === "tree").length;
+      const baseTrees = Math.max(20, this.state.initialTreeCount || treeCount || 40);
+      const treesRemoved = Math.max(0, baseTrees - treeCount);
+      const deforestationPct = Math.min(100, Math.round((treesRemoved / baseTrees) * 100));
+
+      // Excessive construction penalty when built-up footprint outpaces greenery
+      const greenSupports = treeCount * 0.15 + this.state.buildings.filter(
+        (b) => ["garden", "nursery", "plantation", "apiary"].includes(b.id)
+      ).length * 1.4;
+      const overbuilding = Math.max(0, Math.round((this.state.buildings.length - (12 + greenSupports)) * 2.5));
+
       this.state.popCap = popCap;
       this.state.netEnergy = Math.round(energyNet);
       this.state.villageWaste = Math.round(villageWaste);
       this.state.wasteCapacity = Math.round(wasteCapacity);
+      this.state.deforestation = deforestationPct;
+      this.state.overbuilding = overbuilding;
 
-      // Unprocessed waste adds pollution; surplus recycling capacity improves health
+      // Unprocessed waste, deforestation & excessive construction increase pollution
       const wasteDeficit = Math.max(0, villageWaste - wasteCapacity);
       const wasteSurplusBonus = wasteCapacity >= villageWaste ? Math.min(10, (wasteCapacity - villageWaste) * 0.6) : 0;
-      pollutionScore += wasteDeficit * 2.4;
+      pollutionScore += wasteDeficit * 2.4 + treesRemoved * 0.6 + overbuilding * 0.8 + urbanCount * 0.4;
 
       // Energy deficit increases pollution; trees & eco buildings lower it
       if (this.state.netEnergy < 0) {
@@ -1226,10 +1254,31 @@
       pollutionScore -= Math.min(18, treeCount * 0.22);
       this.state.pollution = Math.max(0, Math.min(100, Math.round(pollutionScore)));
 
-      const baseEco = 64 + Math.min(20, treeCount * 0.35) + Math.min(28, buildingEco * 0.75) + wasteSurplusBonus;
-      const pollutionPenalty = this.state.pollution * 0.45;
-      const eventBonus = evEffect === "ecoBoost" ? 6 : 0;
-      this.state.ecoScore = Math.max(0, Math.min(100, Math.round(baseEco - pollutionPenalty + eventBonus)));
+      // Interconnected Biodiversity Score (0-100%)
+      const eventBioBonus = evEffect === "ecoBoost" ? 8 : 0;
+      const rawBio = 76
+        + Math.min(18, treeCount * 0.28)
+        + bioBuildingBonus
+        + eventBioBonus
+        - deforestationPct * 0.55
+        - this.state.pollution * 0.4
+        - overbuilding * 0.6;
+      this.state.biodiversity = Math.max(0, Math.min(100, Math.round(rawBio)));
+
+      // Resource consumption stress (low food/water pulls down Environmental Health)
+      const resourceStress =
+        (this.state.resources.water < 10 ? 8 : 0) +
+        (this.state.resources.food < 10 ? 8 : 0) +
+        (this.state.netEnergy < 0 ? 6 : 0);
+
+      // Final Environmental Health combining ecosystem pillars
+      const baseEco = 52
+        + this.state.biodiversity * 0.28
+        + Math.min(24, buildingEco * 0.62)
+        + wasteSurplusBonus;
+      const penalty = this.state.pollution * 0.42 + overbuilding * 0.35 + resourceStress;
+      const eventBonus = evEffect === "ecoBoost" ? 5 : 0;
+      this.state.ecoScore = Math.max(0, Math.min(100, Math.round(baseEco - penalty + eventBonus)));
     }
 
     canPlaceBuilding(x, y, buildingId, ignoreUid = null, skipCost = false) {
@@ -2175,8 +2224,12 @@
       const ctx = this.ctx;
       const { camera } = this.state;
 
-      // Seamless lush green meadow base
-      ctx.fillStyle = CONFIG.PALETTE.grassBase;
+      // Seamless lush green meadow base (shifts subtly drier when Eco Health drops)
+      const stress = Math.max(0, Math.min(1, (80 - (this.state.ecoScore ?? 90)) / 65));
+      const gr = Math.round(134 + stress * 34);
+      const gg = Math.round(204 - stress * 36);
+      const gb = Math.round(112 - stress * 28);
+      ctx.fillStyle = `rgb(${gr}, ${gg}, ${gb})`;
       ctx.fillRect(0, 0, this.width, this.height);
 
       ctx.save();
@@ -2283,10 +2336,18 @@
         ctx.stroke();
       };
 
-      // Sandy bank -> Deep turquoise -> Bright turquoise
-      drawRiverStroke(CONFIG.PALETTE.riverBank ? 104 : 104, CONFIG.PALETTE.riverBank);
-      drawRiverStroke(84, CONFIG.PALETTE.riverDeep);
-      drawRiverStroke(72, CONFIG.PALETTE.riverWater);
+      // Sandy bank -> Deep turquoise -> Bright turquoise (tints murky with Pollution)
+      const pRatio = Math.max(0, Math.min(1, (this.state.pollution || 0) / 100));
+      const deepR = Math.round(67 + pRatio * 52);
+      const deepG = Math.round(168 - pRatio * 48);
+      const deepB = Math.round(189 - pRatio * 96);
+      const waterR = Math.round(92 + pRatio * 54);
+      const waterG = Math.round(196 - pRatio * 52);
+      const waterB = Math.round(214 - pRatio * 108);
+
+      drawRiverStroke(104, CONFIG.PALETTE.riverBank);
+      drawRiverStroke(84, `rgb(${deepR}, ${deepG}, ${deepB})`);
+      drawRiverStroke(72, `rgb(${waterR}, ${waterG}, ${waterB})`);
 
       // Animated flowing ripples
       ctx.strokeStyle = "rgba(216, 247, 250, 0.55)";
@@ -2404,7 +2465,11 @@
     }
 
     drawBirds(ctx) {
-      for (const b of this.state.birds) {
+      // Number of visible flying birds scales dynamically with village Biodiversity
+      const bio = this.state.biodiversity ?? 90;
+      const visibleCount = Math.max(1, Math.round((bio / 100) * this.state.birds.length));
+      for (let i = 0; i < visibleCount; i++) {
+        const b = this.state.birds[i];
         const wing = Math.sin(b.flapPhase) * 4.5;
 
         // Soft tiny shadow far below
@@ -2562,6 +2627,14 @@
       if (p > 0.65) {
         const evening = Math.sin(((p - 0.65) / 0.35) * Math.PI) * 0.16;
         ctx.fillStyle = `rgba(245, 176, 115, ${evening.toFixed(3)})`;
+        ctx.fillRect(0, 0, this.width, this.height);
+      }
+
+      // Soft drifting pollution haze when pollution climbs above 25%
+      const poll = this.state.pollution || 0;
+      if (poll > 25) {
+        const hazeAlpha = Math.min(0.28, ((poll - 25) / 75) * 0.28);
+        ctx.fillStyle = `rgba(132, 122, 104, ${hazeAlpha.toFixed(3)})`;
         ctx.fillRect(0, 0, this.width, this.height);
       }
     }
@@ -2802,6 +2875,7 @@
         water: document.getElementById("res-water"),
         energy: document.getElementById("res-energy"),
         pop: document.getElementById("res-pop"),
+        bio: document.getElementById("res-bio"),
         pollution: document.getElementById("res-pollution"),
         pollutionPill: document.querySelector(".pollution-pill"),
         eco: document.getElementById("res-eco"),
@@ -2811,6 +2885,8 @@
         dashStatus: document.getElementById("dash-status-pill"),
         dashHealthVal: document.getElementById("dash-health-val"),
         dashHealthBar: document.getElementById("dash-health-bar"),
+        dashBioVal: document.getElementById("dash-bio-val"),
+        dashBioBar: document.getElementById("dash-bio-bar"),
         dashPollutionVal: document.getElementById("dash-pollution-val"),
         dashPollutionBar: document.getElementById("dash-pollution-bar"),
         dashWasteVal: document.getElementById("dash-waste-val"),
@@ -2958,6 +3034,7 @@
       this.el.water.textContent = Math.floor(r.water);
       this.el.energy.textContent = (this.state.netEnergy >= 0 ? "+" : "") + this.state.netEnergy;
       this.el.pop.textContent = `${this.state.population}/${this.state.popCap}`;
+      if (this.el.bio) this.el.bio.textContent = `${this.state.biodiversity ?? 90}%`;
       this.el.pollution.textContent = `${this.state.pollution}%`;
       this.el.pollutionPill.classList.toggle("alert", this.state.pollution >= 40);
       this.el.eco.textContent = `${this.state.ecoScore}%`;
@@ -2990,11 +3067,16 @@
 
     refreshDashboard() {
       const health = this.state.ecoScore;
+      const bio = this.state.biodiversity ?? 90;
       const poll = this.state.pollution;
       const flows = this.state.flows || { wood: 0, materials: 0, food: 0, water: 0 };
 
       this.el.dashHealthVal.textContent = `${health}%`;
       this.el.dashHealthBar.style.width = `${health}%`;
+      if (this.el.dashBioVal && this.el.dashBioBar) {
+        this.el.dashBioVal.textContent = `${bio}%`;
+        this.el.dashBioBar.style.width = `${bio}%`;
+      }
       this.el.dashPollutionVal.textContent = `${poll}%`;
       this.el.dashPollutionBar.style.width = `${poll}%`;
 
@@ -3036,6 +3118,15 @@
       }
       if (vWaste > wCap) {
         warnings.push(`⚠️ Unprocessed waste (${vWaste - wCap}) — add recycling capacity!`);
+      }
+      if ((this.state.deforestation || 0) >= 25) {
+        warnings.push(`⚠️ Deforestation (${this.state.deforestation}%) — plant Tree Groves!`);
+      }
+      if ((this.state.overbuilding || 0) >= 6) {
+        warnings.push("⚠️ Dense construction — add Flower Parks or Trees!");
+      }
+      if (bio < 65) {
+        warnings.push("⚠️ Biodiversity dropping — add Honey Apiary or Parks!");
       }
       if (health < 65) {
         warnings.push("⚠️ Env. Health low — plant Tree Groves or upgrade!");

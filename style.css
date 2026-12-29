@@ -584,6 +584,10 @@ body {
   background: linear-gradient(90deg, #5eb9d4, #6dc97d);
 }
 
+.bio-fill {
+  background: linear-gradient(90deg, #cdb8eb, #f5a9a9, #fae084);
+}
+
 .dash-flows {
   display: grid;
   grid-template-columns: 1fr 1fr;
