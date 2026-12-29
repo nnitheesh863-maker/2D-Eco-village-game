@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eco Village — 2D Sustainable Builder</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-app">
+    <!-- Fullscreen Interactive Canvas -->
+    <canvas id="game-canvas" aria-label="Eco Village 2D World"></canvas>
+
+    <!-- Top Resource & Status HUD -->
+    <header id="top-hud" class="hud-panel">
+      <div class="brand-block">
+        <span class="brand-icon" aria-hidden="true">🌿</span>
+        <div class="brand-text">
+          <h1>Eco Village</h1>
+          <span id="village-tier" class="tier-badge">Seedling Hamlet</span>
+        </div>
+      </div>
+
+      <div id="resource-bar" class="resource-bar" role="status" aria-live="polite">
+        <div class="res-pill" title="Wood (for cottages & structures)">
+          <span class="res-icon">🪵</span>
+          <span class="res-label">Wood</span>
+          <strong id="res-wood">0</strong>
+        </div>
+        <div class="res-pill" title="Recycled Materials / Stone">
+          <span class="res-icon">🪨</span>
+          <span class="res-label">Materials</span>
+          <strong id="res-materials">0</strong>
+        </div>
+        <div class="res-pill" title="Organic Food">
+          <span class="res-icon">🌾</span>
+          <span class="res-label">Food</span>
+          <strong id="res-food">0</strong>
+        </div>
+        <div class="res-pill" title="Clean Water">
+          <span class="res-icon">💧</span>
+          <span class="res-label">Water</span>
+          <strong id="res-water">0</strong>
+        </div>
+        <div class="res-pill" title="Clean Energy (Net Output)">
+          <span class="res-icon">⚡</span>
+          <span class="res-label">Energy</span>
+          <strong id="res-energy">0</strong>
+        </div>
+        <div class="res-pill" title="Villagers / Housing Capacity">
+          <span class="res-icon">🧑‍🌾</span>
+          <span class="res-label">Pop</span>
+          <strong id="res-pop">0/0</strong>
+        </div>
+        <div class="res-pill eco-pill" title="Village Eco Health Score">
+          <span class="res-icon">🌍</span>
+          <span class="res-label">Eco</span>
+          <strong id="res-eco">100%</strong>
+        </div>
+      </div>
+
+      <div class="time-controls">
+        <div class="day-readout">
+          <span id="day-counter">Day 1</span>
+          <span id="time-phase" class="time-phase">Morning</span>
+        </div>
+        <div class="btn-group" role="group" aria-label="Simulation Speed">
+          <button id="btn-speed-0" class="ctrl-btn" title="Pause (Space)">⏸</button>
+          <button id="btn-speed-1" class="ctrl-btn active" title="Normal Speed">1x</button>
+          <button id="btn-speed-2" class="ctrl-btn" title="Fast Speed">2x</button>
+        </div>
+        <button id="btn-save" class="ctrl-btn" title="Save Village">💾</button>
+        <button id="btn-reset" class="ctrl-btn danger" title="New Village">🔄</button>
+        <button id="btn-help" class="ctrl-btn" title="How to Play">❓</button>
+      </div>
+    </header>
+
+    <!-- Left Tile / Building Inspector -->
+    <aside id="inspector-panel" class="hud-panel hidden" aria-label="Tile Inspector">
+      <div class="inspector-header">
+        <h2 id="inspector-title">Tile</h2>
+        <button id="btn-close-inspector" class="icon-btn" aria-label="Close Inspector">✕</button>
+      </div>
+      <p id="inspector-desc" class="inspector-desc"></p>
+      <div id="inspector-stats" class="inspector-stats"></div>
+      <div id="inspector-actions" class="inspector-actions"></div>
+    </aside>
+
+    <!-- Right Event & Eco Log -->
+    <aside id="event-log-panel" class="hud-panel" aria-label="Village Log">
+      <div class="log-header">
+        <span>📜 Village Log</span>
+        <span id="active-event-badge" class="event-badge hidden"></span>
+      </div>
+      <ul id="event-log-list" class="event-log-list"></ul>
+    </aside>
+
+    <!-- Bottom Build & Tool Palette -->
+    <footer id="bottom-hud" class="hud-panel">
+      <div class="tool-section">
+        <button class="tool-btn active" data-tool="select" title="Inspect & Select (1)">
+          <span class="tool-icon">🔍</span>
+          <span class="tool-name">Inspect</span>
+        </button>
+        <button class="tool-btn" data-tool="gather" title="Harvest Forest / Stone (2)">
+          <span class="tool-icon">🪓</span>
+          <span class="tool-name">Gather</span>
+        </button>
+        <button class="tool-btn" data-tool="demolish" title="Clear Building (3)">
+          <span class="tool-icon">🧹</span>
+          <span class="tool-name">Clear</span>
+        </button>
+      </div>
+
+      <div class="divider-v" aria-hidden="true"></div>
+
+      <div id="build-palette" class="build-palette" role="toolbar" aria-label="Buildings">
+        <!-- Populated dynamically from CONFIG.BUILDINGS -->
+      </div>
+
+      <div class="divider-v" aria-hidden="true"></div>
+
+      <div class="camera-controls">
+        <button id="btn-zoom-in" class="ctrl-btn" title="Zoom In (+)">+</button>
+        <button id="btn-zoom-out" class="ctrl-btn" title="Zoom Out (-)">−</button>
+        <button id="btn-center-cam" class="ctrl-btn" title="Center Camera (C)">🎯</button>
+      </div>
+    </footer>
+
+    <!-- Toast Notification -->
+    <div id="toast-container" aria-live="polite"></div>
+
+    <!-- Help / Guide Modal -->
+    <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="help-title">🌿 Welcome to Eco Village</h2>
+          <button id="btn-close-help" class="icon-btn" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <p>Build a thriving, sustainable 2D village in harmony with nature.</p>
+          <ul>
+            <li><strong>Move Camera:</strong> Drag with mouse/touch or use <code>WASD</code> / Arrow keys.</li>
+            <li><strong>Zoom:</strong> Scroll wheel or use <code>+</code> / <code>−</code> buttons.</li>
+            <li><strong>Gather:</strong> Select <em>Gather</em> (<code>2</code>) and click dense forests or stone outcrops to collect initial Wood &amp; Materials.</li>
+            <li><strong>Build:</strong> Pick a structure from the bottom bar and click any valid tile. Hover to see placement validity &amp; adjacency bonuses!</li>
+            <li><strong>Balance:</strong> Keep <em>Food</em>, <em>Water</em>, <em>Clean Energy</em>, and <em>Eco Score</em> healthy as your population grows.</li>
+            <li><strong>Shortcuts:</strong> <code>Space</code> Pause/Resume, <code>Esc</code> Cancel tool, <code>C</code> Center camera.</li>
+          </ul>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-start-playing" class="primary-btn">Let's Build!</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
