@@ -304,6 +304,53 @@
       }
     },
 
+    WEATHER: {
+      sunshine: {
+        id: "sunshine",
+        name: "Golden Sunshine",
+        icon: "☀️",
+        effectText: "Solar +50% • Water -15% • Crops +15%",
+        solarMult: 1.5,
+        windMult: 0.9,
+        waterMult: 0.85,
+        farmMult: 1.15,
+        pollDelta: 0
+      },
+      cloudy: {
+        id: "cloudy",
+        name: "Soft Clouds",
+        icon: "⛅",
+        effectText: "Solar -25% • Wind +15% • Balanced",
+        solarMult: 0.75,
+        windMult: 1.15,
+        waterMult: 1.0,
+        farmMult: 1.0,
+        pollDelta: -1
+      },
+      rain: {
+        id: "rain",
+        name: "Gentle Rainfall",
+        icon: "🌧️",
+        effectText: "Rain +60% • Crops +35% • Solar -35%",
+        solarMult: 0.65,
+        windMult: 1.1,
+        waterMult: 1.6,
+        farmMult: 1.35,
+        pollDelta: -6
+      },
+      storm: {
+        id: "storm",
+        name: "Meadow Storm",
+        icon: "⛈️",
+        effectText: "Wind +75% • Solar -60% • Crops -25%",
+        solarMult: 0.4,
+        windMult: 1.75,
+        waterMult: 1.45,
+        farmMult: 0.75,
+        pollDelta: -8
+      }
+    },
+
     EVENTS: [
       { id: "sunny", name: "Sunny Skies", desc: "Solar Panels generate +50% energy!", durationDays: 2, effect: "solarBoost" },
       { id: "rain", name: "Spring Shower", desc: "Rain Towers & Farms produce +40%.", durationDays: 2, effect: "waterBoost" },
@@ -615,6 +662,18 @@
 
       this.birds = this.createBirds(8);
       this.clouds = this.createClouds(7);
+      this.weather = { ...CONFIG.WEATHER.sunshine };
+      this.weatherDaysLeft = 2;
+      this.lightningFlash = 0;
+      this.rainDrops = [];
+      for (let i = 0; i < 65; i++) {
+        this.rainDrops.push({
+          x: Math.random() * 1400,
+          y: Math.random() * 900,
+          len: 12 + Math.random() * 10,
+          speed: 420 + Math.random() * 180
+        });
+      }
       this.particles = [];
       this.floatingTexts = [];
       this.demolishingFX = [];
@@ -827,8 +886,33 @@
         }
       }
       for (const c of this.state.clouds) {
-        c.x += c.speed * dt;
+        const wSpeed = this.state.weather?.id === "storm" ? 2.4 : this.state.weather?.id === "cloudy" ? 1.5 : 1.0;
+        c.x += c.speed * wSpeed * dt;
         if (c.x > CONFIG.WORLD_W + 220) c.x = -220;
+      }
+
+      // Animate falling cartoon raindrops during Rainfall & Storm
+      const wId = this.state.weather?.id;
+      if (wId === "rain" || wId === "storm") {
+        const driftX = wId === "storm" ? -210 : -75;
+        const speedMult = wId === "storm" ? 1.45 : 1.0;
+        const w = window.innerWidth || 1280;
+        const h = window.innerHeight || 720;
+        for (const drop of this.state.rainDrops || []) {
+          drop.x += driftX * dt;
+          drop.y += drop.speed * speedMult * dt;
+          if (drop.y > h + 20) {
+            drop.y = -20;
+            drop.x = Math.random() * (w + 180);
+          }
+          if (drop.x < -40) drop.x = w + 40;
+        }
+        if (wId === "storm" && Math.random() < dt * 0.22) {
+          this.state.lightningFlash = 0.65;
+        }
+      }
+      if (this.state.lightningFlash > 0) {
+        this.state.lightningFlash = Math.max(0, this.state.lightningFlash - dt * 2.2);
       }
     }
 
@@ -945,8 +1029,33 @@
       }
     }
 
+    cycleWeather() {
+      const order = ["sunshine", "cloudy", "rain", "storm"];
+      const idx = order.indexOf(this.state.weather?.id || "sunshine");
+      const nextId = order[(idx + 1) % order.length];
+      this.setWeather(nextId);
+    }
+
+    setWeather(weatherId) {
+      const def = CONFIG.WEATHER[weatherId] || CONFIG.WEATHER.sunshine;
+      this.state.weather = { ...def };
+      this.state.weatherDaysLeft = 2;
+      this.state.addLog(`${def.icon} Weather shifted to ${def.name} (${def.effectText}).`);
+      this.bus.emit("toast", { message: `${def.icon} ${def.name}: ${def.effectText}` });
+      this.recalculateStats();
+      this.bus.emit("ui:refresh");
+    }
+
     onNewDay() {
       this.state.day++;
+
+      // Automatic weather rotation every 1-2 days
+      this.state.weatherDaysLeft = (this.state.weatherDaysLeft || 1) - 1;
+      if (this.state.weatherDaysLeft <= 0) {
+        const order = ["sunshine", "cloudy", "rain", "storm"];
+        const nextId = order[Math.floor(Math.random() * order.length)];
+        this.setWeather(nextId);
+      }
 
       if (this.state.activeEvent) {
         this.state.eventDaysLeft--;
@@ -1064,12 +1173,13 @@
       if (evEffect === "waterBoost") water += 0.25;
       water = Math.min(1.45, Math.max(0.45, water));
 
-      // 3. Weather Factor
-      let weather = 1.0;
-      if (evEffect === "solarBoost") weather = isGreenhouse ? 1.35 : 1.2;
-      else if (evEffect === "waterBoost") weather = isGreenhouse ? 1.15 : 1.3;
-      else if (evEffect === "windBoost") weather = isGreenhouse ? 1.05 : 0.92;
-      else if (evEffect === "ecoBoost") weather = 1.2;
+      // 3. Weather Factor (driven by live Sunshine / Clouds / Rain / Storm)
+      const wDef = this.state.weather || CONFIG.WEATHER.sunshine;
+      let weather = isGreenhouse
+        ? (wDef.id === "storm" ? 1.05 : wDef.id === "sunshine" ? 1.3 : 1.1)
+        : wDef.farmMult;
+      if (evEffect === "solarBoost") weather += 0.1;
+      else if (evEffect === "ecoBoost") weather += 0.1;
 
       // 4. Environmental Conditions: Eco Health, Pollution & nearby Pollinators
       let env = 0.72 + (this.state.ecoScore / 100) * 0.4 - (this.state.pollution / 100) * 0.32;
@@ -1130,19 +1240,24 @@
     getBuildingMultiplier(b, evEffect) {
       const level = b.level || 1;
       let mult = 1.0 + (level - 1) * 0.35;
+      const wDef = this.state.weather || CONFIG.WEATHER.sunshine;
       const nearRiver = WorldGeometry.isNearRiver(b.x, b.y, 95);
       if (b.id === "farm") {
         if (nearRiver) mult += 0.35;
-        if (evEffect === "waterBoost") mult += 0.4;
-      } else if (b.id === "harvester") {
-        if (nearRiver) mult += 0.5;
-        if (evEffect === "waterBoost") mult += 0.4;
-      } else if (b.id === "solar" && evEffect === "solarBoost") {
-        mult += 0.5;
-      } else if (b.id === "wind" && evEffect === "windBoost") {
-        mult += 0.5;
+        mult *= wDef.farmMult;
+        if (evEffect === "waterBoost") mult += 0.25;
+      } else if (b.id === "harvester" || b.id === "irrigation") {
+        if (nearRiver) mult += 0.45;
+        mult *= wDef.waterMult;
+        if (evEffect === "waterBoost") mult += 0.25;
+      } else if (b.id === "solar") {
+        mult *= wDef.solarMult;
+        if (evEffect === "solarBoost") mult += 0.25;
+      } else if (b.id === "wind") {
+        mult *= wDef.windMult;
+        if (evEffect === "windBoost") mult += 0.25;
       }
-      return mult;
+      return Math.max(0.25, mult);
     }
 
     getUpgradeCost(b) {
@@ -1252,6 +1367,8 @@
         pollutionScore += Math.abs(this.state.netEnergy) * 4;
       }
       pollutionScore -= Math.min(18, treeCount * 0.22);
+      // Rain & storms gently wash away airborne pollution
+      pollutionScore += (this.state.weather?.pollDelta || 0);
       this.state.pollution = Math.max(0, Math.min(100, Math.round(pollutionScore)));
 
       // Interconnected Biodiversity Score (0-100%)
@@ -2637,6 +2754,53 @@
         ctx.fillStyle = `rgba(132, 122, 104, ${hazeAlpha.toFixed(3)})`;
         ctx.fillRect(0, 0, this.width, this.height);
       }
+
+      // Animated cartoon weather overlay (sunbeams, cloud shade, rain & storm flash)
+      this.drawWeatherEffects(ctx);
+    }
+
+    drawWeatherEffects(ctx) {
+      const wId = this.state.weather?.id || "sunshine";
+
+      if (wId === "sunshine") {
+        ctx.save();
+        ctx.globalAlpha = 0.08 + 0.025 * Math.sin(this.time * 1.4);
+        ctx.fillStyle = "#ffeaa0";
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(this.width * (0.25 + i * 0.22), 0);
+          ctx.lineTo(this.width * (0.55 + i * 0.22), this.height);
+          ctx.lineTo(this.width * (0.35 + i * 0.22), this.height);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (wId === "cloudy") {
+        ctx.fillStyle = "rgba(110, 134, 150, 0.14)";
+        ctx.fillRect(0, 0, this.width, this.height);
+      } else if (wId === "rain" || wId === "storm") {
+        ctx.fillStyle = wId === "storm" ? "rgba(42, 58, 78, 0.26)" : "rgba(76, 108, 128, 0.16)";
+        ctx.fillRect(0, 0, this.width, this.height);
+
+        // Smooth diagonal cartoon raindrops
+        ctx.strokeStyle = wId === "storm" ? "rgba(210, 236, 252, 0.65)" : "rgba(205, 240, 250, 0.55)";
+        ctx.lineWidth = wId === "storm" ? 2.1 : 1.7;
+        ctx.lineCap = "round";
+        const slant = wId === "storm" ? -9 : -4;
+        ctx.beginPath();
+        for (const d of this.state.rainDrops || []) {
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.x + slant, d.y + d.len);
+        }
+        ctx.stroke();
+
+        // Gentle soft lightning flash during storms
+        if (this.state.lightningFlash > 0.01) {
+          ctx.fillStyle = `rgba(255, 250, 224, ${(this.state.lightningFlash * 0.35).toFixed(3)})`;
+          ctx.fillRect(0, 0, this.width, this.height);
+        }
+      }
     }
   }
 
@@ -2883,6 +3047,9 @@
         phase: document.getElementById("time-phase"),
         dashboard: document.getElementById("eco-dashboard"),
         dashStatus: document.getElementById("dash-status-pill"),
+        dashWeatherIcon: document.getElementById("dash-weather-icon"),
+        dashWeatherName: document.getElementById("dash-weather-name"),
+        dashWeatherEffect: document.getElementById("dash-weather-effect"),
         dashHealthVal: document.getElementById("dash-health-val"),
         dashHealthBar: document.getElementById("dash-health-bar"),
         dashBioVal: document.getElementById("dash-bio-val"),
@@ -3007,6 +3174,11 @@
         const isHidden = this.el.dashboard.classList.toggle("hidden");
         dashBtn.classList.toggle("active", !isHidden);
       });
+
+      const cycleWeatherBtn = document.getElementById("btn-cycle-weather");
+      if (cycleWeatherBtn) {
+        cycleWeatherBtn.addEventListener("click", () => this.sim.cycleWeather());
+      }
     }
 
     bindBus() {
@@ -3071,6 +3243,11 @@
       const poll = this.state.pollution;
       const flows = this.state.flows || { wood: 0, materials: 0, food: 0, water: 0 };
 
+      const wDef = this.state.weather || CONFIG.WEATHER.sunshine;
+      if (this.el.dashWeatherIcon) this.el.dashWeatherIcon.textContent = wDef.icon;
+      if (this.el.dashWeatherName) this.el.dashWeatherName.textContent = wDef.name;
+      if (this.el.dashWeatherEffect) this.el.dashWeatherEffect.textContent = wDef.effectText;
+
       this.el.dashHealthVal.textContent = `${health}%`;
       this.el.dashHealthBar.style.width = `${health}%`;
       if (this.el.dashBioVal && this.el.dashBioBar) {
@@ -3121,6 +3298,9 @@
       }
       if ((this.state.deforestation || 0) >= 25) {
         warnings.push(`⚠️ Deforestation (${this.state.deforestation}%) — plant Tree Groves!`);
+      }
+      if (this.state.weather?.id === "storm") {
+        warnings.push("⛈️ Storm active — Solar & open farms slowed (Wind +75%!)");
       }
       if ((this.state.overbuilding || 0) >= 6) {
         warnings.push("⚠️ Dense construction — add Flower Parks or Trees!");
