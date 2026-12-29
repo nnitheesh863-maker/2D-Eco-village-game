@@ -8,11 +8,99 @@
 </head>
 <body>
   <div id="game-app">
-    <!-- Seamless 2D Cartoon World Canvas -->
+    <!-- Seamless 2D Cartoon World Canvas (also animates behind Main Menu) -->
     <canvas id="game-canvas" aria-label="Eco Village Seamless 2D World"></canvas>
 
-    <!-- Top Resource & Atmosphere HUD -->
-    <header id="top-hud" class="hud-panel">
+    <!-- ==================== MAIN MENU OVERLAY ==================== -->
+    <section id="main-menu" class="menu-overlay" aria-label="Main Menu">
+      <div class="menu-backdrop-scrim" aria-hidden="true"></div>
+
+      <!-- Primary Menu Card -->
+      <div id="menu-home" class="menu-card active">
+        <div class="menu-badge">🌿 Cozy 2D Environmental Simulation</div>
+        <h1 class="menu-title">ECO VILLAGE</h1>
+        <p class="menu-subtitle">Cultivate a sunlit cartoon valley in harmony with nature</p>
+
+        <nav class="menu-actions" aria-label="Main Menu Navigation">
+          <button id="btn-menu-play" class="menu-btn primary">
+            <span class="menu-btn-icon">▶</span>
+            <span>Play</span>
+          </button>
+          <button id="btn-menu-instructions" class="menu-btn">
+            <span class="menu-btn-icon">📖</span>
+            <span>Instructions</span>
+          </button>
+          <button id="btn-menu-settings" class="menu-btn">
+            <span class="menu-btn-icon">⚙️</span>
+            <span>Settings</span>
+          </button>
+          <button id="btn-menu-credits" class="menu-btn">
+            <span class="menu-btn-icon">✨</span>
+            <span>Credits</span>
+          </button>
+        </nav>
+
+        <div id="menu-save-hint" class="menu-save-hint hidden">
+          💾 Saved village detected — clicking Play will resume your town
+        </div>
+      </div>
+
+      <!-- Instructions Sub-Panel -->
+      <div id="menu-instructions" class="menu-card sub-panel hidden" role="dialog" aria-labelledby="inst-title">
+        <h2 id="inst-title" class="sub-title">📖 How to Play</h2>
+        <div class="sub-content">
+          <ul class="inst-list">
+            <li><strong>Move &amp; Zoom:</strong> Drag anywhere or use <code>WASD</code> / Arrow keys; scroll wheel to zoom.</li>
+            <li><strong>Gather Resources:</strong> Select <em>Gather</em> (<code>2</code>) and click rounded trees or mossy rocks to collect Wood &amp; Stone.</li>
+            <li><strong>Build Freely:</strong> Pick any eco-building from the bottom bar and place it on the lush green meadow.</li>
+            <li><strong>Grow Harmony:</strong> Balance Food, Water, Clean Energy, and Eco Score as villagers stroll your town.</li>
+            <li><strong>Shortcuts:</strong> <code>Space</code> Pause/Play • <code>Esc</code> Inspect • <code>C</code> Center View.</li>
+          </ul>
+        </div>
+        <button class="menu-btn back-btn" data-menu-back>← Back to Menu</button>
+      </div>
+
+      <!-- Settings Sub-Panel -->
+      <div id="menu-settings" class="menu-card sub-panel hidden" role="dialog" aria-labelledby="set-title">
+        <h2 id="set-title" class="sub-title">⚙️ Settings</h2>
+        <div class="sub-content settings-list">
+          <label class="setting-row">
+            <span>Default Simulation Speed</span>
+            <select id="set-default-speed" class="setting-select">
+              <option value="1">1x (Relaxed)</option>
+              <option value="2">2x (Brisk)</option>
+            </select>
+          </label>
+          <label class="setting-row">
+            <span>Flying Birds &amp; Cloud Shadows</span>
+            <input type="checkbox" id="set-ambient-life" class="setting-toggle" checked />
+          </label>
+          <label class="setting-row">
+            <span>Warm Sunlight &amp; Evening Glow</span>
+            <input type="checkbox" id="set-sunlight" class="setting-toggle" checked />
+          </label>
+          <div class="setting-row">
+            <span>Village Save Data</span>
+            <button id="btn-menu-clear-save" class="mini-danger-btn">Reset Save</button>
+          </div>
+        </div>
+        <button class="menu-btn back-btn" data-menu-back>← Back to Menu</button>
+      </div>
+
+      <!-- Credits Sub-Panel -->
+      <div id="menu-credits" class="menu-card sub-panel hidden" role="dialog" aria-labelledby="cred-title">
+        <h2 id="cred-title" class="sub-title">✨ Credits</h2>
+        <div class="sub-content credits-box">
+          <p class="credits-lead"><strong>Eco Village</strong> — Soft 2D Cartoon Edition</p>
+          <p>Designed &amp; built with pure HTML5 Canvas, CSS3, and modular Vanilla JavaScript.</p>
+          <p class="credits-note">Zero external frameworks • Hand-crafted procedural meadow, river, roads, birds &amp; villagers.</p>
+        </div>
+        <button class="menu-btn back-btn" data-menu-back>← Back to Menu</button>
+      </div>
+    </section>
+
+    <!-- ==================== IN-GAME HUD (Hidden until Play) ==================== -->
+    <header id="top-hud" class="hud-panel hud-hidden">
       <div class="brand-block">
         <div class="brand-emblem" aria-hidden="true">🌼</div>
         <div class="brand-text">
@@ -71,6 +159,7 @@
         </div>
         <button id="btn-save" class="ctrl-btn" title="Save Town">💾</button>
         <button id="btn-reset" class="ctrl-btn danger" title="New Town">🔄</button>
+        <button id="btn-open-menu" class="ctrl-btn" title="Main Menu">🏠</button>
         <button id="btn-help" class="ctrl-btn" title="Guide">❓</button>
       </div>
     </header>
@@ -87,7 +176,7 @@
     </aside>
 
     <!-- Right Town Chronicle -->
-    <aside id="event-log-panel" class="hud-panel" aria-label="Village Chronicle">
+    <aside id="event-log-panel" class="hud-panel hud-hidden" aria-label="Village Chronicle">
       <div class="log-header">
         <span>📜 Town Journal</span>
         <span id="active-event-badge" class="event-badge hidden"></span>
@@ -96,7 +185,7 @@
     </aside>
 
     <!-- Bottom Build & Tool Palette -->
-    <footer id="bottom-hud" class="hud-panel">
+    <footer id="bottom-hud" class="hud-panel hud-hidden">
       <div class="tool-section">
         <button class="tool-btn active" data-tool="select" title="Inspect (1)">
           <span class="tool-icon">🔍</span>
@@ -128,11 +217,11 @@
     <!-- Toast Notification -->
     <div id="toast-container" aria-live="polite"></div>
 
-    <!-- Help Modal -->
+    <!-- In-Game Help Modal -->
     <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
       <div class="modal-card">
         <div class="modal-header">
-          <h2 id="help-title">🌼 Welcome to Eco Village</h2>
+          <h2 id="help-title">🌼 Eco Village Guide</h2>
           <button id="btn-close-help" class="icon-btn" aria-label="Close">✕</button>
         </div>
         <div class="modal-body">
@@ -145,7 +234,7 @@
           </ul>
         </div>
         <div class="modal-footer">
-          <button id="btn-start-playing" class="primary-btn">Start Playing!</button>
+          <button id="btn-start-playing" class="primary-btn">Back to Town</button>
         </div>
       </div>
     </div>

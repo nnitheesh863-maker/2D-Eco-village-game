@@ -1292,15 +1292,17 @@
       }
 
       // 7. Drifting Soft Cloud Shadows
-      for (const c of this.state.clouds) {
-        ctx.fillStyle = "rgba(44, 72, 40, 0.08)";
-        ctx.beginPath();
-        ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      if (this.state.settings?.ambientLife !== false) {
+        for (const c of this.state.clouds) {
+          ctx.fillStyle = "rgba(44, 72, 40, 0.08)";
+          ctx.beginPath();
+          ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
-      // 8. Tiny Flying Birds + Soft Shadows
-      this.drawBirds(ctx);
+        // 8. Tiny Flying Birds + Soft Shadows
+        this.drawBirds(ctx);
+      }
 
       // 9. Particles & Floating Text
       this.drawFX(ctx);
@@ -1308,7 +1310,9 @@
       ctx.restore();
 
       // 10. Warm Golden Sunlight Wash
-      this.drawSunlightWash(ctx);
+      if (this.state.settings?.sunlight !== false) {
+        this.drawSunlightWash(ctx);
+      }
     }
 
     drawRiver(ctx) {
@@ -1554,13 +1558,14 @@
 
     bindEvents() {
       this.canvas.addEventListener("mousedown", (e) => {
-        if (e.button !== 0) return;
+        if (!this.state.isPlaying || e.button !== 0) return;
         this.isDragging = true;
         this.dragMoved = false;
         this.lastMouse = { x: e.clientX, y: e.clientY };
       });
 
       window.addEventListener("mousemove", (e) => {
+        if (!this.state.isPlaying) return;
         if (this.isDragging) {
           const dx = e.clientX - this.lastMouse.x;
           const dy = e.clientY - this.lastMouse.y;
@@ -1580,19 +1585,21 @@
       window.addEventListener("mouseup", (e) => {
         if (!this.isDragging) return;
         this.isDragging = false;
-        if (!this.dragMoved && e.target === this.canvas) {
+        if (this.state.isPlaying && !this.dragMoved && e.target === this.canvas) {
           const world = this.renderer.screenToWorld(e.clientX, e.clientY);
           this.handleWorldClick(world.x, world.y);
         }
       });
 
       this.canvas.addEventListener("wheel", (e) => {
+        if (!this.state.isPlaying) return;
         e.preventDefault();
         const delta = e.deltaY < 0 ? CONFIG.CAMERA.ZOOM_STEP : -CONFIG.CAMERA.ZOOM_STEP;
         this.adjustZoom(delta);
       }, { passive: false });
 
       window.addEventListener("keydown", (e) => {
+        if (!this.state.isPlaying) return;
         this.keys.add(e.key.toLowerCase());
         if (e.key === " ") {
           e.preventDefault();
@@ -1769,6 +1776,7 @@
       document.getElementById("btn-help").addEventListener("click", () => toggleHelp(true));
       document.getElementById("btn-close-help").addEventListener("click", () => toggleHelp(false));
       document.getElementById("btn-start-playing").addEventListener("click", () => toggleHelp(false));
+      document.getElementById("btn-open-menu").addEventListener("click", () => this.bus.emit("menu:open"));
     }
 
     bindBus() {
@@ -1906,23 +1914,152 @@
   }
 
   /* ------------------------------------------------------------------------
-     11. Game — Bootstrap & Main Loop
+     11. MenuManager — Main Menu, Sub-Panels & Settings
+     ------------------------------------------------------------------------ */
+  class MenuManager {
+    constructor(game) {
+      this.game = game;
+      this.SETTINGS_KEY = "eco_village_settings_v1";
+
+      this.el = {
+        overlay: document.getElementById("main-menu"),
+        home: document.getElementById("menu-home"),
+        instructions: document.getElementById("menu-instructions"),
+        settings: document.getElementById("menu-settings"),
+        credits: document.getElementById("menu-credits"),
+        saveHint: document.getElementById("menu-save-hint"),
+        defaultSpeed: document.getElementById("set-default-speed"),
+        ambientLife: document.getElementById("set-ambient-life"),
+        sunlight: document.getElementById("set-sunlight"),
+        hudPanels: [
+          document.getElementById("top-hud"),
+          document.getElementById("event-log-panel"),
+          document.getElementById("bottom-hud")
+        ]
+      };
+
+      this.loadSettings();
+      this.bindEvents();
+      this.refreshSaveHint();
+    }
+
+    loadSettings() {
+      const defaults = { defaultSpeed: 1, ambientLife: true, sunlight: true };
+      try {
+        const saved = JSON.parse(localStorage.getItem(this.SETTINGS_KEY) || "null");
+        this.game.state.settings = { ...defaults, ...saved };
+      } catch {
+        this.game.state.settings = defaults;
+      }
+
+      const s = this.game.state.settings;
+      this.el.defaultSpeed.value = String(s.defaultSpeed);
+      this.el.ambientLife.checked = s.ambientLife;
+      this.el.sunlight.checked = s.sunlight;
+    }
+
+    saveSettings() {
+      localStorage.setItem(this.SETTINGS_KEY, JSON.stringify(this.game.state.settings));
+    }
+
+    refreshSaveHint() {
+      const hasSave = Boolean(localStorage.getItem(CONFIG.STORAGE_KEY));
+      this.el.saveHint.classList.toggle("hidden", !hasSave);
+    }
+
+    showPanel(panelName) {
+      [this.el.home, this.el.instructions, this.el.settings, this.el.credits].forEach((p) => {
+        p.classList.add("hidden");
+      });
+      const target = this.el[panelName] || this.el.home;
+      target.classList.remove("hidden");
+    }
+
+    bindEvents() {
+      document.getElementById("btn-menu-play").addEventListener("click", () => {
+        this.game.startGame();
+      });
+      document.getElementById("btn-menu-instructions").addEventListener("click", () => this.showPanel("instructions"));
+      document.getElementById("btn-menu-settings").addEventListener("click", () => this.showPanel("settings"));
+      document.getElementById("btn-menu-credits").addEventListener("click", () => this.showPanel("credits"));
+
+      document.querySelectorAll("[data-menu-back]").forEach((btn) => {
+        btn.addEventListener("click", () => this.showPanel("home"));
+      });
+
+      this.el.defaultSpeed.addEventListener("change", (e) => {
+        this.game.state.settings.defaultSpeed = Number(e.target.value);
+        this.saveSettings();
+      });
+      this.el.ambientLife.addEventListener("change", (e) => {
+        this.game.state.settings.ambientLife = e.target.checked;
+        this.saveSettings();
+      });
+      this.el.sunlight.addEventListener("change", (e) => {
+        this.game.state.settings.sunlight = e.target.checked;
+        this.saveSettings();
+      });
+
+      document.getElementById("btn-menu-clear-save").addEventListener("click", () => {
+        localStorage.removeItem(CONFIG.STORAGE_KEY);
+        this.game.state.reset(true);
+        this.game.sim.recalculateStats();
+        this.refreshSaveHint();
+        this.game.ui.showToast("Saved village cleared!");
+      });
+    }
+
+    hideMenu() {
+      this.el.overlay.classList.add("menu-closing");
+      this.el.hudPanels.forEach((p) => p.classList.remove("hud-hidden"));
+    }
+
+    openMenu() {
+      this.refreshSaveHint();
+      this.showPanel("home");
+      this.el.overlay.classList.remove("menu-closing");
+      this.el.hudPanels.forEach((p) => p.classList.add("hud-hidden"));
+      document.getElementById("inspector-panel").classList.add("hidden");
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     12. Game — Bootstrap & Main Loop
      ------------------------------------------------------------------------ */
   class Game {
     constructor() {
       this.canvas = document.getElementById("game-canvas");
       this.bus = new EventBus();
       this.state = new GameState(this.bus);
+      this.state.isPlaying = false;
       this.sim = new SimulationSystem(this.state, this.bus);
       this.renderer = new Renderer(this.canvas, this.state, this.sim);
       this.input = new InputHandler(this.canvas, this.state, this.renderer, this.sim, this.bus);
       this.ui = new UIManager(this.state, this.sim, this.input, this.bus);
+      this.menu = new MenuManager(this);
+      this.initialized = false;
 
-      this.loadSavedState();
+      this.bus.on("menu:open", () => this.returnToMenu());
       window.addEventListener("resize", () => this.renderer.resize());
 
       this.lastTime = performance.now();
       requestAnimationFrame((t) => this.loop(t));
+    }
+
+    startGame() {
+      if (!this.initialized) {
+        this.loadSavedState();
+        this.state.speed = this.state.settings?.defaultSpeed || 1;
+        this.initialized = true;
+      }
+      this.state.isPlaying = true;
+      this.menu.hideMenu();
+      this.ui.refresh();
+    }
+
+    returnToMenu() {
+      this.state.isPlaying = false;
+      this.menu.openMenu();
     }
 
     loadSavedState() {
@@ -1930,7 +2067,7 @@
       if (saved) {
         try {
           if (this.state.deserialize(saved)) {
-            this.ui.showToast("Loaded your saved town!");
+            this.ui.showToast("Welcome back to your Eco Village!");
           }
         } catch {
           localStorage.removeItem(CONFIG.STORAGE_KEY);
@@ -1944,7 +2081,9 @@
       const dt = Math.min(0.05, (now - this.lastTime) / 1000);
       this.lastTime = now;
 
-      this.input.update(dt);
+      if (this.state.isPlaying) {
+        this.input.update(dt);
+      }
       this.sim.update(dt);
       this.renderer.render(dt);
 
