@@ -613,6 +613,8 @@
       this.clouds = this.createClouds(7);
       this.particles = [];
       this.floatingTexts = [];
+      this.demolishingFX = [];
+      this.relocatingBuilding = null;
       this.logs = [
         { day: 1, text: "Welcome! 5 tiny villagers are strolling your connected cartoon village." }
       ];
@@ -841,6 +843,21 @@
         ft.y -= 24 * dt;
         ft.life -= dt;
         if (ft.life <= 0) floatingTexts.splice(i, 1);
+      }
+      // Smooth construction & upgrade bounce animations on live buildings
+      for (const b of this.state.buildings) {
+        if (typeof b.buildAnim === "number" && b.buildAnim < 1) {
+          b.buildAnim = Math.min(1, b.buildAnim + dt * 2.8);
+        }
+        if (typeof b.upgradeAnim === "number" && b.upgradeAnim > 0) {
+          b.upgradeAnim = Math.max(0, b.upgradeAnim - dt * 2.6);
+        }
+      }
+      // Smooth demolition squash & fade queue
+      const demFX = this.state.demolishingFX || [];
+      for (let i = demFX.length - 1; i >= 0; i--) {
+        demFX[i].progress += dt * 2.2;
+        if (demFX[i].progress >= 1) demFX.splice(i, 1);
       }
     }
 
@@ -1148,6 +1165,7 @@
 
       this.state.spend(cost);
       b.level = level + 1;
+      b.upgradeAnim = 1.0;
       const def = CONFIG.BUILDINGS[b.id];
 
       this.state.spawnParticles(b.x, b.y - 12, CONFIG.PALETTE.pastelButter, 14);
@@ -1214,7 +1232,7 @@
       this.state.ecoScore = Math.max(0, Math.min(100, Math.round(baseEco - pollutionPenalty + eventBonus)));
     }
 
-    canPlaceBuilding(x, y, buildingId) {
+    canPlaceBuilding(x, y, buildingId, ignoreUid = null, skipCost = false) {
       const def = CONFIG.BUILDINGS[buildingId];
       if (!def) return { ok: false, reason: "Invalid building." };
       if (x < 60 || x > CONFIG.WORLD_W - 60 || y < 60 || y > CONFIG.WORLD_H - 60) {
@@ -1224,12 +1242,13 @@
         return { ok: false, reason: "Too close to the flowing river." };
       }
       if (WorldGeometry.isNearRoad(x, y, def.radius * 0.65)) {
-        return { ok: false, reason: "Keep curved town roads clear." };
+        return { ok: false, reason: "Keep curved town roads & plaza clear." };
       }
       for (const b of this.state.buildings) {
+        if (ignoreUid && b.uid === ignoreUid) continue;
         const otherDef = CONFIG.BUILDINGS[b.id];
         if (Math.hypot(b.x - x, b.y - y) < def.radius + otherDef.radius + 8) {
-          return { ok: false, reason: "Too close to another building." };
+          return { ok: false, reason: "Overlaps another building." };
         }
       }
       for (const p of this.state.props) {
@@ -1237,7 +1256,7 @@
           return { ok: false, reason: "Clear trees or rocks first." };
         }
       }
-      if (!this.state.canAfford(def.cost)) {
+      if (!skipCost && !this.state.canAfford(def.cost)) {
         return { ok: false, reason: "Not enough Wood or Stone." };
       }
       return { ok: true };
@@ -1260,11 +1279,44 @@
         builtDay: this.state.day,
         level: 1,
         growth: 0.25,
+        buildAnim: 0,
+        upgradeAnim: 0,
         phase: Math.random() * Math.PI * 2
       });
 
-      this.state.spawnParticles(x, y, CONFIG.PALETTE.pastelMint, 12);
-      this.state.addFloatingText(x, y - 34, `+ ${def.name}`, "#3f7d47");
+      this.state.spawnParticles(x, y + 6, "#e6d8be", 10);
+      this.state.spawnParticles(x, y - 6, CONFIG.PALETTE.pastelMint, 12);
+      this.state.addFloatingText(x, y - 34, `Built ${def.name}!`, "#3f7d47");
+      this.state.addLog(`🏗️ Constructed ${def.name}.`);
+      this.recalculateStats();
+      this.bus.emit("ui:refresh");
+      return true;
+    }
+
+    relocateBuilding(b, x, y) {
+      const moveFee = { wood: 2, materials: 2 };
+      const check = this.canPlaceBuilding(x, y, b.id, b.uid, true);
+      if (!check.ok) {
+        this.bus.emit("toast", { message: check.reason, warn: true });
+        return false;
+      }
+      if (!this.state.canAfford(moveFee)) {
+        this.bus.emit("toast", { message: "Relocating costs 2 Wood & 2 Stone.", warn: true });
+        return false;
+      }
+
+      this.state.spend(moveFee);
+      const oldX = b.x;
+      const oldY = b.y;
+      b.x = x;
+      b.y = y;
+      b.buildAnim = 0;
+
+      const def = CONFIG.BUILDINGS[b.id];
+      this.state.spawnParticles(oldX, oldY, "#e6d8be", 10);
+      this.state.spawnParticles(x, y, CONFIG.PALETTE.pastelButter, 12);
+      this.state.addFloatingText(x, y - 34, `Moved ${def.name}`, "#468a54");
+      this.state.addLog(`🚚 Relocated ${def.name}.`);
       this.recalculateStats();
       this.bus.emit("ui:refresh");
       return true;
@@ -1308,21 +1360,30 @@
     demolishAt(x, y) {
       const hit = this.findEntityAt(x, y);
       if (!hit || hit.kind !== "building") {
-        this.bus.emit("toast", { message: "Click a building to clear it.", warn: true });
+        this.bus.emit("toast", { message: "Click a building to demolish it.", warn: true });
         return false;
       }
 
       const b = hit.entity;
       const def = CONFIG.BUILDINGS[b.id];
+      const level = b.level || 1;
+      const refundParts = [];
       for (const [res, amt] of Object.entries(def.cost)) {
-        this.state.resources[res] += Math.floor(amt * 0.5);
+        const refund = Math.floor(amt * (0.5 + (level - 1) * 0.3));
+        this.state.resources[res] += refund;
+        refundParts.push(`+${refund}${res === "wood" ? "🪵" : "🪨"}`);
       }
+
+      if (!this.state.demolishingFX) this.state.demolishingFX = [];
+      this.state.demolishingFX.push({ building: { ...b }, progress: 0 });
 
       const idx = this.state.buildings.indexOf(b);
       if (idx !== -1) this.state.buildings.splice(idx, 1);
 
-      this.state.spawnParticles(b.x, b.y, CONFIG.PALETTE.pastelPink, 10);
-      this.state.addFloatingText(b.x, b.y - 28, `Cleared ${def.name}`, "#b3554b");
+      this.state.spawnParticles(b.x, b.y, "#e6d8be", 14);
+      this.state.spawnParticles(b.x, b.y - 8, CONFIG.PALETTE.pastelPink, 10);
+      this.state.addFloatingText(b.x, b.y - 28, `Demolished (${refundParts.join(" ")})`, "#b3554b");
+      this.state.addLog(`🧹 Demolished ${def.name} (${refundParts.join(" ")} refunded).`);
 
       this.recalculateStats();
       if (this.state.population > this.state.popCap) {
@@ -1435,6 +1496,22 @@
     drawBuilding(ctx, b, time) {
       ctx.save();
       ctx.translate(b.x, b.y);
+
+      // Smooth bouncy cartoon construction & upgrade scale
+      let sx = 1;
+      let sy = 1;
+      if (typeof b.buildAnim === "number" && b.buildAnim < 1) {
+        const t = b.buildAnim;
+        const overshoot = 1 + Math.sin(t * Math.PI) * 0.16;
+        const ease = 1 - Math.pow(1 - t, 3);
+        sx = (0.2 + ease * 0.8) * overshoot;
+        sy = (0.15 + ease * 0.85) * overshoot;
+      } else if (typeof b.upgradeAnim === "number" && b.upgradeAnim > 0) {
+        const pulse = Math.sin(b.upgradeAnim * Math.PI) * 0.18;
+        sx = 1 + pulse;
+        sy = 1 + pulse * 1.15;
+      }
+      ctx.scale(sx, sy);
 
       const r = CONFIG.BUILDINGS[b.id].radius;
       ctx.fillStyle = CONFIG.PALETTE.shadow;
@@ -2154,6 +2231,18 @@
         }
       }
 
+      // Smooth demolition squash & fade animations
+      for (const dfx of this.state.demolishingFX || []) {
+        const b = dfx.building;
+        const p = dfx.progress;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - p);
+        ctx.translate(b.x, b.y);
+        ctx.scale(1 + p * 0.12, Math.max(0.08, 1 - p));
+        CartoonArt.drawBuilding(ctx, { ...b, x: 0, y: 0, buildAnim: 1, upgradeAnim: 0 }, this.time);
+        ctx.restore();
+      }
+
       // 7. Drifting Soft Cloud Shadows
       if (this.state.settings?.ambientLife !== false) {
         for (const c of this.state.clouds) {
@@ -2395,6 +2484,47 @@
         ctx.arc(hoveredPos.x, hoveredPos.y, r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+
+        // Soft ghost preview of the building being placed
+        ctx.save();
+        ctx.globalAlpha = valid ? 0.72 : 0.42;
+        CartoonArt.drawBuilding(ctx, {
+          id: bId,
+          x: hoveredPos.x,
+          y: hoveredPos.y,
+          level: 1,
+          growth: 0.7,
+          phase: 0,
+          buildAnim: 1,
+          upgradeAnim: 0
+        }, this.time);
+        ctx.restore();
+      }
+
+      if (hoveredPos && activeTool === "relocate" && this.state.relocatingBuilding) {
+        const b = this.state.relocatingBuilding;
+        const r = CONFIG.BUILDINGS[b.id].radius;
+        const valid = this.sim.canPlaceBuilding(hoveredPos.x, hoveredPos.y, b.id, b.uid, true).ok;
+        ctx.fillStyle = valid ? "rgba(250, 224, 132, 0.32)" : "rgba(245, 169, 169, 0.38)";
+        ctx.strokeStyle = valid ? "#c9892b" : "#d96b62";
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(hoveredPos.x, hoveredPos.y, r + 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.save();
+        ctx.globalAlpha = valid ? 0.75 : 0.42;
+        CartoonArt.drawBuilding(ctx, {
+          ...b,
+          x: hoveredPos.x,
+          y: hoveredPos.y,
+          buildAnim: 1,
+          upgradeAnim: 0
+        }, this.time);
+        ctx.restore();
       }
     }
 
@@ -2560,15 +2690,23 @@
         } else if (e.key === "Escape") {
           this.state.activeTool = "select";
           this.state.selectedEntity = null;
+          this.state.relocatingBuilding = null;
           this.bus.emit("ui:refresh");
         } else if (e.key === "1") {
           this.state.activeTool = "select";
+          this.state.relocatingBuilding = null;
           this.bus.emit("ui:refresh");
         } else if (e.key === "2") {
           this.state.activeTool = "gather";
+          this.state.relocatingBuilding = null;
           this.bus.emit("ui:refresh");
         } else if (e.key === "3") {
+          this.state.activeTool = "relocate";
+          this.state.relocatingBuilding = null;
+          this.bus.emit("ui:refresh");
+        } else if (e.key === "4") {
           this.state.activeTool = "demolish";
+          this.state.relocatingBuilding = null;
           this.bus.emit("ui:refresh");
         } else if (e.key.toLowerCase() === "c") {
           this.centerCamera();
@@ -2624,6 +2762,20 @@
         }
       } else if (tool === "gather") {
         this.sim.gatherAt(x, y);
+      } else if (tool === "relocate") {
+        if (!this.state.relocatingBuilding) {
+          const hit = this.sim.findEntityAt(x, y);
+          if (hit && hit.kind === "building") {
+            this.state.relocatingBuilding = hit.entity;
+            this.bus.emit("toast", { message: `Click a valid meadow spot to move ${CONFIG.BUILDINGS[hit.entity.id].name} (2🪵 2🪨)` });
+          } else {
+            this.bus.emit("toast", { message: "Click a building to relocate it.", warn: true });
+          }
+        } else if (this.sim.relocateBuilding(this.state.relocatingBuilding, x, y)) {
+          this.state.relocatingBuilding = null;
+          this.state.activeTool = "select";
+          this.bus.emit("ui:refresh");
+        }
       } else if (tool === "demolish") {
         this.sim.demolishAt(x, y);
       } else if (tool.startsWith("build:")) {
@@ -2991,10 +3143,24 @@
         buildMoreBtn.textContent = `🏗️ Build Another`;
         buildMoreBtn.addEventListener("click", () => {
           this.state.activeTool = `build:${b.id}`;
+          this.state.relocatingBuilding = null;
           this.refreshToolButtons();
           this.showToast(`Click meadow to place another ${bDef.name}`);
         });
         this.el.inspectorActions.appendChild(buildMoreBtn);
+
+        // Relocate Building action
+        const moveBtn = document.createElement("button");
+        moveBtn.className = "ctrl-btn";
+        moveBtn.textContent = "🚚 Relocate (2🪵 2🪨)";
+        moveBtn.addEventListener("click", () => {
+          this.state.relocatingBuilding = b;
+          this.state.activeTool = "relocate";
+          this.el.inspector.classList.add("hidden");
+          this.refreshToolButtons();
+          this.showToast(`Click a valid spot to relocate ${bDef.name}`);
+        });
+        this.el.inspectorActions.appendChild(moveBtn);
 
         // Demolition action
         const clearBtn = document.createElement("button");
