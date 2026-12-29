@@ -1,18 +1,18 @@
 /* ==========================================================================
-   Eco Village — Hand-Painted Isometric 2D Environmental Simulation
+   Eco Village — Seamless Soft 2D Cartoon Town
    Modular Vanilla JS Engine (Zero external dependencies or frameworks)
 
    Modules:
-     1. CONFIG           - Palette, isometric metrics, tiles, buildings, events
+     1. CONFIG           - Palette, world dimensions, buildings, events
      2. EventBus         - Decoupled pub/sub messaging
-     3. IsoMath          - Isometric <-> World coordinate projections
-     4. MapGenerator     - Organic valley terrain & riverbank generation
-     5. GameState        - World state, villagers, ambient motes, save/load
-     6. SimulationSystem - Economy ticks, ecology score, day/night & events
-     7. PainterlyArt     - Hand-painted isometric tiles, foliage & eco-buildings
-     8. Renderer         - Depth-sorted 2.5D scene, cloud shadows, sunbeams
-     9. InputHandler     - Smooth pan, zoom & exact isometric tile picking
-    10. UIManager        - HUD, build palette, inspector, chronicle & modals
+     3. WorldGeometry    - Continuous river, curved roads & meadow helpers
+     4. WorldGenerator   - Organic placement of trees, rocks, flowers & props
+     5. GameState        - Seamless world state, villagers, birds & persistence
+     6. SimulationSystem - Economy ticks, villager strolling, bird flight
+     7. CartoonArt       - Rounded cartoon buildings, trees, villagers, birds
+     8. Renderer         - Seamless meadow, roads, river, depth-sorted props
+     9. InputHandler     - Smooth pan, zoom & continuous world picking
+    10. UIManager        - HUD, build palette, inspector, journal & modals
     11. Game             - Main loop & lifecycle bootstrap
    ========================================================================== */
 
@@ -20,212 +20,174 @@
   "use strict";
 
   /* ------------------------------------------------------------------------
-     1. CONFIG — Harmonious Palette & Extendable Game Data
+     1. CONFIG — Soft Pastel Cartoon Palette & Extendable Data
      ------------------------------------------------------------------------ */
   const CONFIG = {
-    STORAGE_KEY: "eco_village_iso_v2",
-    MAP_COLS: 22,
-    MAP_ROWS: 22,
-    TILE_W: 92,
-    TILE_H: 46,
-    LAND_DEPTH: 14,
-    WATER_DROP: 6,
+    STORAGE_KEY: "eco_village_cartoon_v3",
+    WORLD_W: 1800,
+    WORLD_H: 1200,
     DAY_DURATION_SEC: 30,
     TICK_INTERVAL_SEC: 1.0,
 
     CAMERA: {
       MIN_ZOOM: 0.55,
-      MAX_ZOOM: 1.9,
+      MAX_ZOOM: 1.85,
       ZOOM_STEP: 0.14,
-      PAN_SPEED: 440
+      PAN_SPEED: 460
     },
 
     INITIAL_RESOURCES: {
-      wood: 50,
-      materials: 30,
-      food: 35,
-      water: 35
+      wood: 55,
+      materials: 35,
+      food: 40,
+      water: 40
     },
 
     PALETTE: {
-      skyTop: "#1f3d35",
-      skyBottom: "#2e5446",
-      earthDark: "#5c4332",
-      earthMid: "#7c5b43",
-      earthLight: "#9c785b",
-      grassLush: "#6eb563",
-      grassDeep: "#4f9451",
-      grassSun: "#92cf6e",
-      fertileTop: "#6d8c4d",
-      fertileSoil: "#7d5b41",
-      waterDeep: "#258c94",
-      waterTurquoise: "#45b8b8",
-      waterFoam: "#b8f2eb",
-      pastelRose: "#f4b6b0",
-      pastelButter: "#fae28c",
-      pastelLavender: "#cbb8e8",
-      warmCream: "#f8f2e2"
-    },
-
-    TILES: {
-      GRASS: {
-        id: "grass",
-        name: "Sunlit Meadow",
-        desc: "Lush wildflower meadow ready for sustainable building.",
-        buildable: true
-      },
-      FERTILE: {
-        id: "fertile",
-        name: "Fertile Loam",
-        desc: "Rich valley soil beside the river. Organic Farms yield +50% food here.",
-        buildable: true
-      },
-      FOREST: {
-        id: "forest",
-        name: "Ancient Grove",
-        desc: "Layered woodland that shelters wildlife and boosts Eco Harmony. Gather for Timber.",
-        buildable: false,
-        gatherable: { resource: "wood", amount: 14, turnsInto: "grass" }
-      },
-      WATER: {
-        id: "water",
-        name: "Turquoise River",
-        desc: "Crystal-clear valley stream. Boosts adjacent Farms, Gardens & Rain Harvesters.",
-        buildable: false
-      },
-      STONE: {
-        id: "stone",
-        name: "Mossy Outcrop",
-        desc: "Warm river-worn boulders. Gather for Stone & Building Materials.",
-        buildable: false,
-        gatherable: { resource: "materials", amount: 12, turnsInto: "grass" }
-      }
+      grassBase: "#86cc70",
+      grassLight: "#9ed980",
+      grassDeep: "#6db35b",
+      roadSand: "#f2dfbc",
+      roadBorder: "#d8be92",
+      riverBank: "#e5d0a6",
+      riverWater: "#5cc4d6",
+      riverDeep: "#43a8bd",
+      riverRipple: "#d8f7fa",
+      outline: "rgba(68, 54, 42, 0.34)",
+      shadow: "rgba(48, 74, 42, 0.18)",
+      pastelPink: "#f5a9a9",
+      pastelButter: "#fae084",
+      pastelLavender: "#cdb8eb",
+      pastelMint: "#9be0b5",
+      pastelSky: "#94d4eb",
+      pastelPeach: "#f7c29e",
+      cream: "#fffaf0"
     },
 
     BUILDINGS: {
       cottage: {
         id: "cottage",
-        name: "Eco Cottage",
+        name: "Cozy Cottage",
         icon: "🏡",
-        desc: "Hand-crafted cob & timber home with a living wildflower roof. Houses 3 villagers.",
+        radius: 36,
+        desc: "Rounded pastel cottage with a flower-box & warm chimney. Houses 3 villagers.",
         cost: { wood: 18, materials: 8 },
         popCap: 3,
         energyUse: 1,
         ecoImpact: 2,
-        produces: {},
-        allowedTiles: ["grass", "fertile"]
+        produces: {}
       },
       farm: {
         id: "farm",
         name: "Organic Farm",
         icon: "🌾",
-        desc: "Terraced permaculture beds. +50% harvest on Fertile Loam & +25% near Water.",
+        radius: 40,
+        desc: "Curved garden beds with plump veggies & golden wheat. Thrives near the river.",
         cost: { wood: 14, materials: 4 },
         popCap: 0,
         energyUse: 0,
         ecoImpact: 3,
-        produces: { food: 3 },
-        allowedTiles: ["grass", "fertile"]
+        produces: { food: 3 }
       },
       garden: {
         id: "garden",
-        name: "Botanical Garden",
+        name: "Flower Park",
         icon: "🌸",
-        desc: "Pastel pollinator sanctuary with stone paths & blossoms. Greatly boosts Eco Harmony.",
+        radius: 36,
+        desc: "A cheerful pastel blossom circle with a birdbath. Boosts Eco Harmony.",
         cost: { wood: 10, materials: 8 },
         popCap: 0,
         energyUse: 0,
         ecoImpact: 7,
-        produces: { food: 1 },
-        allowedTiles: ["grass", "fertile"]
+        produces: { food: 1 }
       },
       harvester: {
         id: "harvester",
-        name: "Rain Harvester",
+        name: "Rain Tower",
         icon: "💧",
-        desc: "Cedar catchment tower with turquoise cistern. +50% output beside the River.",
+        radius: 30,
+        desc: "Cute rounded water barrel with leaf roof. Bonus output near the river.",
         cost: { wood: 10, materials: 10 },
         popCap: 0,
         energyUse: 1,
         ecoImpact: 2,
-        produces: { water: 3 },
-        allowedTiles: ["grass", "fertile"]
+        produces: { water: 3 }
       },
       solar: {
         id: "solar",
-        name: "Solar Array",
+        name: "Solar Panels",
         icon: "☀️",
-        desc: "Sun-kissed photovoltaic panels on timber frames generating +4 Clean Energy.",
+        radius: 32,
+        desc: "Rounded sky-blue solar panels generating +4 Clean Energy.",
         cost: { wood: 6, materials: 16 },
         popCap: 0,
         energyUse: -4,
         ecoImpact: 3,
-        produces: {},
-        allowedTiles: ["grass", "fertile"]
+        produces: {}
       },
       wind: {
         id: "wind",
-        name: "Wind Turbine",
+        name: "Windmill",
         icon: "🌬️",
-        desc: "Graceful valley windcatcher generating +6 Clean Energy with smooth blades.",
+        radius: 30,
+        desc: "Smooth pastel windmill generating +6 Clean Energy.",
         cost: { wood: 8, materials: 22 },
         popCap: 0,
         energyUse: -6,
         ecoImpact: 4,
-        produces: {},
-        allowedTiles: ["grass", "fertile"]
+        produces: {}
       },
       nursery: {
         id: "nursery",
-        name: "Tree Nursery",
+        name: "Tree Grove",
         icon: "🌲",
-        desc: "Reforestation grove with potting shed. Restores Eco Harmony & yields Timber.",
+        radius: 36,
+        desc: "Adorable sapling nursery that restores Eco Harmony & yields Wood.",
         cost: { wood: 10, materials: 6 },
         popCap: 0,
         energyUse: 0,
         ecoImpact: 6,
-        produces: { wood: 2 },
-        allowedTiles: ["grass", "fertile"]
+        produces: { wood: 2 }
       },
       compost: {
         id: "compost",
-        name: "Compost Hub",
+        name: "Eco Compost",
         icon: "♻️",
-        desc: "Zero-waste recycling & rich compost bins producing Stone/Materials & Eco Health.",
+        radius: 30,
+        desc: "Tidy rounded recycling bins turning leaves into Materials & Eco Health.",
         cost: { wood: 12, materials: 8 },
         popCap: 0,
         energyUse: 1,
         ecoImpact: 5,
-        produces: { materials: 2 },
-        allowedTiles: ["grass", "fertile"]
+        produces: { materials: 2 }
       },
       hall: {
         id: "hall",
-        name: "Eco Pavilion",
+        name: "Town Hall",
         icon: "🏛️",
-        desc: "Glass-domed community conservatory that inspires stewardship & houses 2 villagers.",
+        radius: 44,
+        desc: "Cheerful pastel community hall with bunting flags. Houses 2 stewards.",
         cost: { wood: 28, materials: 24 },
         popCap: 2,
         energyUse: 2,
         ecoImpact: 9,
-        produces: { food: 1, water: 1 },
-        allowedTiles: ["grass", "fertile"]
+        produces: { food: 1, water: 1 }
       }
     },
 
     EVENTS: [
-      { id: "sunny", name: "Golden Sunbeams", desc: "Solar Arrays generate +50% clean energy!", durationDays: 2, effect: "solarBoost" },
-      { id: "rain", name: "Warm Valley Rain", desc: "Rain Harvesters & Organic Farms produce +40%.", durationDays: 2, effect: "waterBoost" },
-      { id: "breeze", name: "Meadow Breeze", desc: "Wind Turbines spin briskly (+50% energy).", durationDays: 2, effect: "windBoost" },
-      { id: "bloom", name: "Spring Blossom", desc: "Pollinators & songbirds thrive (+6 Eco Harmony).", durationDays: 2, effect: "ecoBoost" }
+      { id: "sunny", name: "Sunny Skies", desc: "Solar Panels generate +50% energy!", durationDays: 2, effect: "solarBoost" },
+      { id: "rain", name: "Spring Shower", desc: "Rain Towers & Farms produce +40%.", durationDays: 2, effect: "waterBoost" },
+      { id: "breeze", name: "Gentle Breeze", desc: "Windmills spin cheerfully (+50% energy).", durationDays: 2, effect: "windBoost" },
+      { id: "birds", name: "Songbird Festival", desc: "Birds & blossoms bring +6 Eco Harmony.", durationDays: 2, effect: "ecoBoost" }
     ],
 
     TIERS: [
-      { minPop: 0, minEco: 0, name: "Seedling Hamlet" },
-      { minPop: 6, minEco: 65, name: "Blossom Settlement" },
-      { minPop: 12, minEco: 75, name: "Harmony Valley" },
-      { minPop: 20, minEco: 85, name: "Solar Sanctuary" },
-      { minPop: 28, minEco: 92, name: "Verdant Utopia" }
+      { minPop: 0, minEco: 0, name: "Cozy Hamlet" },
+      { minPop: 6, minEco: 65, name: "Blossom Town" },
+      { minPop: 12, minEco: 75, name: "Sunny Valley" },
+      { minPop: 20, minEco: 85, name: "Harmony Village" },
+      { minPop: 28, minEco: 92, name: "Green Paradise" }
     ]
   };
 
@@ -247,110 +209,61 @@
   }
 
   /* ------------------------------------------------------------------------
-     3. IsoMath — Exact Isometric Projection
+     3. WorldGeometry — Continuous River, Curved Roads & Distance Checks
      ------------------------------------------------------------------------ */
-  const IsoMath = {
-    toScreen(col, row) {
-      return {
-        x: (col - row) * (CONFIG.TILE_W * 0.5),
-        y: (col + row) * (CONFIG.TILE_H * 0.5)
-      };
-    },
-    toGrid(wx, wy) {
-      const hw = CONFIG.TILE_W * 0.5;
-      const hh = CONFIG.TILE_H * 0.5;
-      return {
-        col: 0.5 * (wx / hw + wy / hh),
-        row: 0.5 * (wy / hh - wx / hw)
-      };
-    }
-  };
+  const WorldGeometry = {
+    PLAZA: { x: 900, y: 510, radius: 66 },
+    BRIDGE: { x: 900, y: 740 },
+    RIVER_HALF_WIDTH: 44,
 
-  /* ------------------------------------------------------------------------
-     4. MapGenerator — Organic Valley Terrain
-     ------------------------------------------------------------------------ */
-  const MapGenerator = {
-    generate(cols, rows) {
-      const grid = [];
-      for (let r = 0; r < rows; r++) {
-        const row = [];
-        for (let c = 0; c < cols; c++) {
-          row.push({
-            col: c,
-            row: r,
-            tile: "grass",
-            building: null,
-            seed: Math.sin(c * 12.9898 + r * 78.233) * 43758.5453 - Math.floor(Math.sin(c * 12.9898 + r * 78.233) * 43758.5453),
-            flowerTint: Math.floor(Math.random() * 3)
-          });
-        }
-        grid.push(row);
-      }
-
-      // Meandering turquoise river across the valley
-      let riverRow = Math.floor(rows * 0.48);
-      for (let c = 0; c < cols; c++) {
-        const step = Math.random();
-        if (step < 0.28 && riverRow > 3) riverRow--;
-        else if (step > 0.72 && riverRow < rows - 4) riverRow++;
-
-        grid[riverRow][c].tile = "water";
-        if (riverRow + 1 < rows && Math.random() < 0.55) {
-          grid[riverRow + 1][c].tile = "water";
-        }
-      }
-
-      // Fertile loam along riverbanks
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          if (grid[r][c].tile !== "grass") continue;
-          if (this.hasAdjacentTile(grid, c, r, "water", 2) && Math.random() < 0.65) {
-            grid[r][c].tile = "fertile";
-          }
-        }
-      }
-
-      // Ancient groves (avoiding central starter meadow)
-      const cx = Math.floor(cols / 2);
-      const cy = Math.floor(rows / 2);
-      for (let i = 0; i < 11; i++) {
-        const fc = Math.floor(Math.random() * cols);
-        const fr = Math.floor(Math.random() * rows);
-        const radius = 1 + Math.floor(Math.random() * 2);
-        for (let dr = -radius; dr <= radius; dr++) {
-          for (let dc = -radius; dc <= radius; dc++) {
-            const nr = fr + dr;
-            const nc = fc + dc;
-            if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
-            if (Math.hypot(nc - cx, nr - cy) < 3.4) continue;
-            if (grid[nr][nc].tile === "grass" && Math.random() < 0.74) {
-              grid[nr][nc].tile = "forest";
-            }
-          }
-        }
-      }
-
-      // Mossy stone outcrops
-      for (let i = 0; i < 14; i++) {
-        const sc = Math.floor(Math.random() * cols);
-        const sr = Math.floor(Math.random() * rows);
-        if (Math.hypot(sc - cx, sr - cy) < 3.6) continue;
-        if (grid[sr][sc].tile === "grass") {
-          grid[sr][sc].tile = "stone";
-        }
-      }
-
-      return grid;
+    // Smooth continuous sine-spline river across the entire world
+    riverY(x) {
+      return 740 + Math.sin(x * 0.0042) * 85 + Math.cos(x * 0.009) * 28;
     },
 
-    hasAdjacentTile(grid, col, row, targetType, range = 1) {
-      for (let dr = -range; dr <= range; dr++) {
-        for (let dc = -range; dc <= range; dc++) {
-          if (dr === 0 && dc === 0) continue;
-          const r = row + dr;
-          const c = col + dc;
-          if (r >= 0 && r < grid.length && c >= 0 && c < grid[0].length) {
-            if (grid[r][c].tile === targetType) return true;
+    // Smooth curved road waypoints for villagers & rendering
+    ROAD_PATHS: [
+      // Main North-South curved road through Town Plaza & over the Bridge
+      [
+        { x: 900, y: 120 },
+        { x: 840, y: 310 },
+        { x: 900, y: 510 },
+        { x: 935, y: 635 },
+        { x: 900, y: 740 },
+        { x: 870, y: 920 },
+        { x: 940, y: 1120 }
+      ],
+      // East-West winding meadow lane
+      [
+        { x: 160, y: 470 },
+        { x: 460, y: 430 },
+        { x: 690, y: 525 },
+        { x: 900, y: 510 },
+        { x: 1150, y: 465 },
+        { x: 1420, y: 530 },
+        { x: 1660, y: 485 }
+      ]
+    ],
+
+    isNearRiver(x, y, margin = 36) {
+      return Math.abs(y - this.riverY(x)) < this.RIVER_HALF_WIDTH + margin;
+    },
+
+    distToSegment(px, py, ax, ay, bx, by) {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) return Math.hypot(px - ax, py - ay);
+      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+      return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    },
+
+    isNearRoad(x, y, margin = 32) {
+      if (Math.hypot(x - this.PLAZA.x, y - this.PLAZA.y) < this.PLAZA.radius + margin) return true;
+      for (const path of this.ROAD_PATHS) {
+        for (let i = 0; i < path.length - 1; i++) {
+          if (this.distToSegment(x, y, path[i].x, path[i].y, path[i + 1].x, path[i + 1].y) < margin) {
+            return true;
           }
         }
       }
@@ -359,7 +272,87 @@
   };
 
   /* ------------------------------------------------------------------------
-     5. GameState — World State, Ambient Life & Persistence
+     4. WorldGenerator — Organic Meadows, Trees, Rocks & Flowers
+     ------------------------------------------------------------------------ */
+  const WorldGenerator = {
+    generate() {
+      const props = [];
+      const flowers = [];
+      const meadowPatches = [];
+
+      // Soft rolling meadow color patches
+      for (let i = 0; i < 24; i++) {
+        meadowPatches.push({
+          x: 80 + Math.random() * (CONFIG.WORLD_W - 160),
+          y: 80 + Math.random() * (CONFIG.WORLD_H - 160),
+          rx: 120 + Math.random() * 190,
+          ry: 80 + Math.random() * 130,
+          rot: (Math.random() - 0.5) * 0.6,
+          light: Math.random() < 0.55
+        });
+      }
+
+      // Wildflower clusters scattered organically
+      const flowerColors = [CONFIG.PALETTE.pastelPink, CONFIG.PALETTE.pastelButter, CONFIG.PALETTE.pastelLavender, "#ffffff"];
+      for (let i = 0; i < 95; i++) {
+        const x = 60 + Math.random() * (CONFIG.WORLD_W - 120);
+        const y = 60 + Math.random() * (CONFIG.WORLD_H - 120);
+        if (WorldGeometry.isNearRiver(x, y, 22) || WorldGeometry.isNearRoad(x, y, 24)) continue;
+        flowers.push({
+          x,
+          y,
+          color: flowerColors[Math.floor(Math.random() * flowerColors.length)],
+          size: 3 + Math.random() * 2.5,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+
+      // Adorable rounded cartoon trees (clustered around edges & groves)
+      let idCounter = 1;
+      for (let i = 0; i < 58; i++) {
+        const x = 70 + Math.random() * (CONFIG.WORLD_W - 140);
+        const y = 70 + Math.random() * (CONFIG.WORLD_H - 140);
+        if (WorldGeometry.isNearRiver(x, y, 36) || WorldGeometry.isNearRoad(x, y, 42)) continue;
+        if (Math.hypot(x - WorldGeometry.PLAZA.x, y - WorldGeometry.PLAZA.y) < 190) continue;
+        if (props.some((p) => Math.hypot(p.x - x, p.y - y) < 58)) continue;
+
+        props.push({
+          uid: `prop_${idCounter++}`,
+          type: "tree",
+          x,
+          y,
+          radius: 26,
+          scale: 0.85 + Math.random() * 0.4,
+          tint: Math.floor(Math.random() * 3),
+          seed: Math.random() * 10
+        });
+      }
+
+      // Smooth mossy cartoon rocks
+      for (let i = 0; i < 18; i++) {
+        const x = 90 + Math.random() * (CONFIG.WORLD_W - 180);
+        const y = 90 + Math.random() * (CONFIG.WORLD_H - 180);
+        if (WorldGeometry.isNearRiver(x, y, 30) || WorldGeometry.isNearRoad(x, y, 40)) continue;
+        if (Math.hypot(x - WorldGeometry.PLAZA.x, y - WorldGeometry.PLAZA.y) < 180) continue;
+        if (props.some((p) => Math.hypot(p.x - x, p.y - y) < 54)) continue;
+
+        props.push({
+          uid: `prop_${idCounter++}`,
+          type: "rock",
+          x,
+          y,
+          radius: 24,
+          scale: 0.9 + Math.random() * 0.25,
+          seed: Math.random() * 10
+        });
+      }
+
+      return { props, flowers, meadowPatches };
+    }
+  };
+
+  /* ------------------------------------------------------------------------
+     5. GameState — Seamless World State, Birds, Villagers & Save/Load
      ------------------------------------------------------------------------ */
   class GameState {
     constructor(bus) {
@@ -368,35 +361,50 @@
     }
 
     reset(emit = true) {
-      this.cols = CONFIG.MAP_COLS;
-      this.rows = CONFIG.MAP_ROWS;
-      this.grid = MapGenerator.generate(this.cols, this.rows);
+      const generated = WorldGenerator.generate();
+      this.props = generated.props;
+      this.flowers = generated.flowers;
+      this.meadowPatches = generated.meadowPatches;
+      this.buildings = [];
+      this.nextBuildingId = 1;
+
       this.resources = { ...CONFIG.INITIAL_RESOURCES };
-      this.population = 0;
-      this.popCap = 0;
+      this.population = 3; // Start with 3 tiny villagers strolling the town!
+      this.popCap = 3;
       this.netEnergy = 0;
-      this.ecoScore = 90;
+      this.ecoScore = 92;
       this.day = 1;
-      this.dayProgress = 0.14; // Start in warm morning light
+      this.dayProgress = 0.16;
       this.speed = 1;
       this.activeEvent = null;
       this.eventDaysLeft = 0;
 
       this.activeTool = "select";
-      this.selectedTile = null;
-      this.hoveredTile = null;
+      this.selectedEntity = null;
+      this.hoveredPos = null;
+      this.hoveredEntity = null;
 
       this.villagers = [];
+      for (let i = 0; i < 3; i++) {
+        this.villagers.push(this.createVillager(
+          WorldGeometry.PLAZA.x + (Math.random() - 0.5) * 70,
+          WorldGeometry.PLAZA.y + (Math.random() - 0.5) * 50
+        ));
+      }
+
+      this.birds = this.createBirds(6);
+      this.clouds = this.createClouds(5);
       this.particles = [];
       this.floatingTexts = [];
-      this.ambientMotes = this.createAmbientMotes(36);
-      this.clouds = this.createClouds(6);
       this.logs = [
-        { day: 1, text: "Welcome to your sunlit valley! Gather timber & stone, then build your eco-village." }
+        { day: 1, text: "Welcome! 3 villagers are strolling the plaza. Build cottages, farms & parks!" }
       ];
 
-      const center = IsoMath.toScreen(this.cols / 2 - 0.5, this.rows / 2 - 0.5);
-      this.camera = { x: center.x, y: center.y, zoom: 1.05 };
+      this.camera = {
+        x: WorldGeometry.PLAZA.x,
+        y: WorldGeometry.PLAZA.y + 70,
+        zoom: 1.0
+      };
 
       if (emit) {
         this.bus.emit("state:reset");
@@ -404,39 +412,51 @@
       }
     }
 
-    createAmbientMotes(count) {
-      const motes = [];
+    createVillager(x, y) {
+      const outfits = [CONFIG.PALETTE.pastelPink, CONFIG.PALETTE.pastelSky, CONFIG.PALETTE.pastelButter, CONFIG.PALETTE.pastelLavender];
+      const hats = ["#e58f7c", "#6eb57c", "#f0c869", "#7faed1"];
+      const idx = Math.floor(Math.random() * outfits.length);
+      return {
+        x,
+        y,
+        targetX: x,
+        targetY: y,
+        waitTimer: Math.random() * 1.5,
+        outfit: outfits[idx],
+        hat: hats[idx],
+        speed: 38 + Math.random() * 16,
+        phase: Math.random() * Math.PI * 2
+      };
+    }
+
+    createBirds(count) {
+      const birds = [];
       for (let i = 0; i < count; i++) {
-        motes.push({
-          col: Math.random() * this.cols,
-          row: Math.random() * this.rows,
-          height: 12 + Math.random() * 28,
-          phase: Math.random() * Math.PI * 2,
-          speed: 0.4 + Math.random() * 0.6,
-          isButterfly: Math.random() < 0.25,
-          tint: Math.random() < 0.5 ? CONFIG.PALETTE.pastelButter : CONFIG.PALETTE.pastelRose
+        birds.push({
+          x: Math.random() * CONFIG.WORLD_W,
+          y: 120 + Math.random() * (CONFIG.WORLD_H - 240),
+          vx: 36 + Math.random() * 24,
+          vy: (Math.random() - 0.5) * 14,
+          flapPhase: Math.random() * Math.PI * 2,
+          flapSpeed: 7 + Math.random() * 3,
+          color: Math.random() < 0.5 ? "#fffaf0" : "#f5d78e"
         });
       }
-      return motes;
+      return birds;
     }
 
     createClouds(count) {
       const clouds = [];
       for (let i = 0; i < count; i++) {
         clouds.push({
-          x: (Math.random() - 0.5) * 1800,
-          y: 120 + Math.random() * 750,
-          rx: 130 + Math.random() * 140,
-          ry: 65 + Math.random() * 65,
-          speed: 12 + Math.random() * 14
+          x: Math.random() * CONFIG.WORLD_W,
+          y: 100 + Math.random() * (CONFIG.WORLD_H - 200),
+          rx: 130 + Math.random() * 110,
+          ry: 58 + Math.random() * 45,
+          speed: 14 + Math.random() * 10
         });
       }
       return clouds;
-    }
-
-    getCell(col, row) {
-      if (row < 0 || row >= this.rows || col < 0 || col >= this.cols) return null;
-      return this.grid[row][col];
     }
 
     addLog(text) {
@@ -445,23 +465,23 @@
       this.bus.emit("log:updated");
     }
 
-    addFloatingText(worldX, worldY, text, color = CONFIG.PALETTE.warmCream) {
-      this.floatingTexts.push({ x: worldX, y: worldY, text, color, life: 1.4, maxLife: 1.4 });
+    addFloatingText(x, y, text, color = CONFIG.PALETTE.cream) {
+      this.floatingTexts.push({ x, y, text, color, life: 1.4, maxLife: 1.4 });
     }
 
-    spawnParticles(worldX, worldY, color = CONFIG.PALETTE.grassSun, count = 10) {
+    spawnParticles(x, y, color = CONFIG.PALETTE.pastelMint, count = 10) {
       for (let i = 0; i < count; i++) {
         const angle = Math.random() * Math.PI * 2;
-        const speed = 20 + Math.random() * 44;
+        const speed = 22 + Math.random() * 44;
         this.particles.push({
-          x: worldX,
-          y: worldY,
+          x,
+          y,
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 22,
-          size: 3 + Math.random() * 3.5,
+          vy: Math.sin(angle) * speed - 20,
+          size: 3.5 + Math.random() * 3,
           color,
-          life: 0.7 + Math.random() * 0.4,
-          maxLife: 1.1
+          life: 0.7 + Math.random() * 0.35,
+          maxLife: 1.05
         });
       }
     }
@@ -479,28 +499,7 @@
       }
     }
 
-    createVillager(col, row) {
-      const c = col ?? Math.floor(this.cols / 2);
-      const r = row ?? Math.floor(this.rows / 2);
-      const outfits = ["#e8998d", "#88c9a1", "#7ab8d9", "#e6c675", "#bfa6d9"];
-      return {
-        col: c,
-        row: r,
-        targetCol: c,
-        targetRow: r,
-        waitTimer: Math.random() * 2,
-        outfit: outfits[Math.floor(Math.random() * outfits.length)],
-        speed: 0.9 + Math.random() * 0.5
-      };
-    }
-
     serialize() {
-      const compactGrid = this.grid.map((row) =>
-        row.map((cell) => ({
-          t: cell.tile,
-          b: cell.building ? { id: cell.building.id, builtDay: cell.building.builtDay } : null
-        }))
-      );
       return JSON.stringify({
         resources: this.resources,
         population: this.population,
@@ -509,42 +508,34 @@
         activeEvent: this.activeEvent ? this.activeEvent.id : null,
         eventDaysLeft: this.eventDaysLeft,
         logs: this.logs,
-        grid: compactGrid
+        buildings: this.buildings,
+        props: this.props
       });
     }
 
     deserialize(raw) {
       const data = JSON.parse(raw);
-      if (!data || !Array.isArray(data.grid)) return false;
+      if (!data || !Array.isArray(data.buildings)) return false;
 
       this.reset(false);
       this.resources = { ...CONFIG.INITIAL_RESOURCES, ...data.resources };
-      this.population = data.population || 0;
+      this.population = Math.max(2, data.population || 3);
       this.day = data.day || 1;
-      this.dayProgress = data.dayProgress ?? 0.14;
+      this.dayProgress = data.dayProgress ?? 0.16;
       this.eventDaysLeft = data.eventDaysLeft || 0;
       this.activeEvent = data.activeEvent
         ? CONFIG.EVENTS.find((e) => e.id === data.activeEvent) || null
         : null;
       this.logs = Array.isArray(data.logs) && data.logs.length ? data.logs : this.logs;
+      this.buildings = data.buildings;
+      if (Array.isArray(data.props)) this.props = data.props;
 
-      for (let r = 0; r < this.rows; r++) {
-        for (let c = 0; c < this.cols; c++) {
-          const savedCell = data.grid[r]?.[c];
-          if (!savedCell) continue;
-          this.grid[r][c].tile = savedCell.t || "grass";
-          if (savedCell.b && CONFIG.BUILDINGS[savedCell.b.id]) {
-            this.grid[r][c].building = {
-              id: savedCell.b.id,
-              builtDay: savedCell.b.builtDay || 1,
-              phase: Math.random() * Math.PI * 2
-            };
-          }
-        }
-      }
-
+      this.villagers = [];
       for (let i = 0; i < this.population; i++) {
-        this.villagers.push(this.createVillager());
+        this.villagers.push(this.createVillager(
+          WorldGeometry.PLAZA.x + (Math.random() - 0.5) * 70,
+          WorldGeometry.PLAZA.y + (Math.random() - 0.5) * 50
+        ));
       }
       this.bus.emit("state:loaded");
       return true;
@@ -552,7 +543,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     6. SimulationSystem — Economy, Villagers & Ecology
+     6. SimulationSystem — Economy, Villager Strolling & Bird Flight
      ------------------------------------------------------------------------ */
   class SimulationSystem {
     constructor(state, bus) {
@@ -563,7 +554,7 @@
 
     update(dt) {
       this.updateFX(dt);
-      this.updateAtmosphere(dt);
+      this.updateBirdsAndClouds(dt);
       if (this.state.speed === 0) return;
 
       const simDt = dt * this.state.speed;
@@ -582,15 +573,19 @@
       }
     }
 
-    updateAtmosphere(dt) {
-      for (const cloud of this.state.clouds) {
-        cloud.x += cloud.speed * dt;
-        if (cloud.x > 1100) cloud.x = -1100;
+    updateBirdsAndClouds(dt) {
+      for (const b of this.state.birds) {
+        b.flapPhase += dt * b.flapSpeed;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt + Math.sin(b.flapPhase * 0.25) * 8 * dt;
+        if (b.x > CONFIG.WORLD_W + 60) {
+          b.x = -60;
+          b.y = 120 + Math.random() * (CONFIG.WORLD_H - 240);
+        }
       }
-      for (const m of this.state.ambientMotes) {
-        m.phase += dt * m.speed * 2.2;
-        m.col += Math.cos(m.phase * 0.5) * dt * 0.12;
-        m.row += Math.sin(m.phase * 0.4) * dt * 0.12;
+      for (const c of this.state.clouds) {
+        c.x += c.speed * dt;
+        if (c.x > CONFIG.WORLD_W + 220) c.x = -220;
       }
     }
 
@@ -600,7 +595,7 @@
         const p = particles[i];
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        p.vy += 45 * dt;
+        p.vy += 40 * dt;
         p.life -= dt;
         if (p.life <= 0) particles.splice(i, 1);
       }
@@ -613,38 +608,32 @@
     }
 
     updateVillagers(dt) {
-      const buildingCells = [];
-      for (let r = 0; r < this.state.rows; r++) {
-        for (let c = 0; c < this.state.cols; c++) {
-          if (this.state.grid[r][c].building) buildingCells.push({ c, r });
-        }
-      }
+      // Road & building targets so villagers walk naturally along town paths
+      const roadNodes = [WorldGeometry.PLAZA, ...WorldGeometry.ROAD_PATHS.flat()];
 
       for (const v of this.state.villagers) {
-        const dc = v.targetCol - v.col;
-        const dr = v.targetRow - v.row;
-        const dist = Math.hypot(dc, dr);
+        v.phase += dt * 7;
+        const dx = v.targetX - v.x;
+        const dy = v.targetY - v.y;
+        const dist = Math.hypot(dx, dy);
 
-        if (dist < 0.08) {
+        if (dist < 6) {
           v.waitTimer -= dt;
           if (v.waitTimer <= 0) {
-            v.waitTimer = 1.6 + Math.random() * 3.2;
-            if (buildingCells.length > 0 && Math.random() < 0.72) {
-              const dest = buildingCells[Math.floor(Math.random() * buildingCells.length)];
-              v.targetCol = dest.c + (Math.random() - 0.5) * 0.4;
-              v.targetRow = dest.r + (Math.random() - 0.5) * 0.4;
+            v.waitTimer = 1.0 + Math.random() * 2.5;
+            if (this.state.buildings.length > 0 && Math.random() < 0.42) {
+              const b = this.state.buildings[Math.floor(Math.random() * this.state.buildings.length)];
+              v.targetX = b.x + (Math.random() - 0.5) * 35;
+              v.targetY = b.y + 28 + Math.random() * 14;
             } else {
-              const nc = Math.max(1, Math.min(this.state.cols - 2, Math.round(v.col + (Math.random() * 4 - 2))));
-              const nr = Math.max(1, Math.min(this.state.rows - 2, Math.round(v.row + (Math.random() * 4 - 2))));
-              if (this.state.grid[nr][nc].tile !== "water") {
-                v.targetCol = nc;
-                v.targetRow = nr;
-              }
+              const pt = roadNodes[Math.floor(Math.random() * roadNodes.length)];
+              v.targetX = pt.x + (Math.random() - 0.5) * 36;
+              v.targetY = pt.y + (Math.random() - 0.5) * 28;
             }
           }
         } else {
-          v.col += (dc / dist) * v.speed * dt;
-          v.row += (dr / dist) * v.speed * dt;
+          v.x += (dx / dist) * v.speed * dt;
+          v.y += (dy / dist) * v.speed * dt;
         }
       }
     }
@@ -655,7 +644,7 @@
       if (this.state.activeEvent) {
         this.state.eventDaysLeft--;
         if (this.state.eventDaysLeft <= 0) {
-          this.state.addLog(`${this.state.activeEvent.name} has passed.`);
+          this.state.addLog(`${this.state.activeEvent.name} ended.`);
           this.state.activeEvent = null;
         }
       } else if (this.state.day >= 2 && Math.random() < 0.45) {
@@ -672,42 +661,29 @@
         this.state.resources.water >= 8
       ) {
         this.state.population++;
-        const home = this.findRandomBuilding("cottage") || this.findRandomBuilding("hall");
-        this.state.villagers.push(this.state.createVillager(home?.col, home?.row));
-        this.state.addLog("🧑‍🌾 A new villager arrived in the valley!");
+        this.state.villagers.push(
+          this.state.createVillager(WorldGeometry.PLAZA.x, WorldGeometry.PLAZA.y)
+        );
+        this.state.addLog("🧑‍🌾 A new villager moved into town!");
       }
 
       this.recalculateStats();
       this.bus.emit("ui:refresh");
     }
 
-    findRandomBuilding(id) {
-      const list = [];
-      for (let r = 0; r < this.state.rows; r++) {
-        for (let c = 0; c < this.state.cols; c++) {
-          if (this.state.grid[r][c].building?.id === id) list.push(this.state.grid[r][c]);
-        }
-      }
-      return list.length ? list[Math.floor(Math.random() * list.length)] : null;
-    }
-
     processEconomyTick() {
       const gain = { wood: 0, materials: 0, food: 0, water: 0 };
       const evEffect = this.state.activeEvent?.effect || null;
 
-      for (let r = 0; r < this.state.rows; r++) {
-        for (let c = 0; c < this.state.cols; c++) {
-          const cell = this.state.grid[r][c];
-          if (!cell.building) continue;
-          const def = CONFIG.BUILDINGS[cell.building.id];
-          const mult = this.getBuildingMultiplier(cell, evEffect);
-          for (const [res, amt] of Object.entries(def.produces)) {
-            gain[res] = (gain[res] || 0) + amt * 0.2 * mult;
-          }
+      for (const b of this.state.buildings) {
+        const def = CONFIG.BUILDINGS[b.id];
+        const mult = this.getBuildingMultiplier(b, evEffect);
+        for (const [res, amt] of Object.entries(def.produces)) {
+          gain[res] = (gain[res] || 0) + amt * 0.2 * mult;
         }
       }
 
-      const popUse = this.state.population * 0.08;
+      const popUse = this.state.population * 0.06;
       this.state.resources.wood += gain.wood;
       this.state.resources.materials += gain.materials;
       this.state.resources.food = Math.max(0, this.state.resources.food + gain.food - popUse);
@@ -717,76 +693,81 @@
       this.bus.emit("ui:refresh");
     }
 
-    getBuildingMultiplier(cell, evEffect) {
+    getBuildingMultiplier(b, evEffect) {
       let mult = 1.0;
-      const id = cell.building.id;
-      const nearWater = MapGenerator.hasAdjacentTile(this.state.grid, cell.col, cell.row, "water", 1);
-
-      if (id === "farm") {
-        if (cell.tile === "fertile") mult += 0.5;
-        if (nearWater) mult += 0.25;
+      const nearRiver = WorldGeometry.isNearRiver(b.x, b.y, 95);
+      if (b.id === "farm") {
+        if (nearRiver) mult += 0.35;
         if (evEffect === "waterBoost") mult += 0.4;
-      } else if (id === "harvester") {
-        if (nearWater) mult += 0.5;
+      } else if (b.id === "harvester") {
+        if (nearRiver) mult += 0.5;
         if (evEffect === "waterBoost") mult += 0.4;
-      } else if (id === "solar" && evEffect === "solarBoost") {
+      } else if (b.id === "solar" && evEffect === "solarBoost") {
         mult += 0.5;
-      } else if (id === "wind" && evEffect === "windBoost") {
+      } else if (b.id === "wind" && evEffect === "windBoost") {
         mult += 0.5;
       }
       return mult;
     }
 
     recalculateStats() {
-      let popCap = 0;
+      let popCap = 3; // Base town plaza capacity for initial 3 villagers
       let energyNet = 0;
-      let forestCount = 0;
       let buildingEco = 0;
       const evEffect = this.state.activeEvent?.effect || null;
 
-      for (let r = 0; r < this.state.rows; r++) {
-        for (let c = 0; c < this.state.cols; c++) {
-          const cell = this.state.grid[r][c];
-          if (cell.tile === "forest") forestCount++;
-          if (!cell.building) continue;
-
-          const def = CONFIG.BUILDINGS[cell.building.id];
-          popCap += def.popCap;
-
-          if (def.energyUse < 0) {
-            energyNet += Math.abs(def.energyUse) * this.getBuildingMultiplier(cell, evEffect);
-          } else {
-            energyNet -= def.energyUse;
-          }
-          buildingEco += def.ecoImpact;
+      for (const b of this.state.buildings) {
+        const def = CONFIG.BUILDINGS[b.id];
+        popCap += def.popCap;
+        if (def.energyUse < 0) {
+          energyNet += Math.abs(def.energyUse) * this.getBuildingMultiplier(b, evEffect);
+        } else {
+          energyNet -= def.energyUse;
         }
+        buildingEco += def.ecoImpact;
       }
 
+      const treeCount = this.state.props.filter((p) => p.type === "tree").length;
       this.state.popCap = popCap;
       this.state.netEnergy = Math.round(energyNet);
 
-      const baseEco = 55 + Math.min(25, forestCount * 0.45) + Math.min(30, buildingEco * 0.85);
+      const baseEco = 58 + Math.min(22, treeCount * 0.45) + Math.min(30, buildingEco * 0.85);
       const energyPenalty = this.state.netEnergy < 0 ? Math.abs(this.state.netEnergy) * 3 : 0;
       const eventBonus = evEffect === "ecoBoost" ? 6 : 0;
       this.state.ecoScore = Math.max(0, Math.min(100, Math.round(baseEco - energyPenalty + eventBonus)));
     }
 
-    canPlaceBuilding(col, row, buildingId) {
-      const cell = this.state.getCell(col, row);
+    canPlaceBuilding(x, y, buildingId) {
       const def = CONFIG.BUILDINGS[buildingId];
-      if (!cell || !def) return { ok: false, reason: "Invalid valley tile." };
-      if (cell.building) return { ok: false, reason: "A structure is already here." };
-      if (!def.allowedTiles.includes(cell.tile)) {
-        return { ok: false, reason: `Cannot build on ${CONFIG.TILES[cell.tile.toUpperCase()].name}.` };
+      if (!def) return { ok: false, reason: "Invalid building." };
+      if (x < 60 || x > CONFIG.WORLD_W - 60 || y < 60 || y > CONFIG.WORLD_H - 60) {
+        return { ok: false, reason: "Stay inside the meadow valley." };
+      }
+      if (WorldGeometry.isNearRiver(x, y, def.radius * 0.6)) {
+        return { ok: false, reason: "Too close to the flowing river." };
+      }
+      if (WorldGeometry.isNearRoad(x, y, def.radius * 0.65)) {
+        return { ok: false, reason: "Keep curved town roads clear." };
+      }
+      for (const b of this.state.buildings) {
+        const otherDef = CONFIG.BUILDINGS[b.id];
+        if (Math.hypot(b.x - x, b.y - y) < def.radius + otherDef.radius + 8) {
+          return { ok: false, reason: "Too close to another building." };
+        }
+      }
+      for (const p of this.state.props) {
+        if (Math.hypot(p.x - x, p.y - y) < def.radius + p.radius * 0.7) {
+          return { ok: false, reason: "Clear trees or rocks first." };
+        }
       }
       if (!this.state.canAfford(def.cost)) {
-        return { ok: false, reason: "Not enough Timber or Stone." };
+        return { ok: false, reason: "Not enough Wood or Stone." };
       }
       return { ok: true };
     }
 
-    placeBuilding(col, row, buildingId) {
-      const check = this.canPlaceBuilding(col, row, buildingId);
+    placeBuilding(x, y, buildingId) {
+      const check = this.canPlaceBuilding(x, y, buildingId);
       if (!check.ok) {
         this.bus.emit("toast", { message: check.reason, warn: true });
         return false;
@@ -794,54 +775,75 @@
 
       const def = CONFIG.BUILDINGS[buildingId];
       this.state.spend(def.cost);
-      const cell = this.state.getCell(col, row);
-      cell.building = { id: buildingId, builtDay: this.state.day, phase: Math.random() * Math.PI * 2 };
+      this.state.buildings.push({
+        uid: `bld_${this.state.nextBuildingId++}`,
+        id: buildingId,
+        x,
+        y,
+        builtDay: this.state.day,
+        phase: Math.random() * Math.PI * 2
+      });
 
-      const pos = IsoMath.toScreen(col, row);
-      this.state.spawnParticles(pos.x, pos.y - 10, CONFIG.PALETTE.grassSun, 12);
-      this.state.addFloatingText(pos.x, pos.y - 28, `+ ${def.name}`, CONFIG.PALETTE.pastelButter);
+      this.state.spawnParticles(x, y, CONFIG.PALETTE.pastelMint, 12);
+      this.state.addFloatingText(x, y - 34, `+ ${def.name}`, "#3f7d47");
       this.recalculateStats();
       this.bus.emit("ui:refresh");
       return true;
     }
 
-    gatherTile(col, row) {
-      const cell = this.state.getCell(col, row);
-      if (!cell) return false;
-      const tileDef = CONFIG.TILES[cell.tile.toUpperCase()];
-      if (!tileDef?.gatherable) {
-        this.bus.emit("toast", { message: "Select Ancient Groves or Stone Outcrops to gather.", warn: true });
+    findEntityAt(x, y) {
+      for (let i = this.state.buildings.length - 1; i >= 0; i--) {
+        const b = this.state.buildings[i];
+        const r = CONFIG.BUILDINGS[b.id].radius;
+        if (Math.hypot(b.x - x, b.y - y) <= r) return { kind: "building", entity: b };
+      }
+      for (let i = this.state.props.length - 1; i >= 0; i--) {
+        const p = this.state.props[i];
+        if (Math.hypot(p.x - x, p.y - y) <= p.radius + 4) return { kind: "prop", entity: p };
+      }
+      return null;
+    }
+
+    gatherAt(x, y) {
+      const hit = this.findEntityAt(x, y);
+      if (!hit || hit.kind !== "prop") {
+        this.bus.emit("toast", { message: "Click a tree or mossy rock to gather.", warn: true });
         return false;
       }
 
-      const { resource, amount, turnsInto } = tileDef.gatherable;
-      this.state.resources[resource] += amount;
-      cell.tile = turnsInto;
+      const prop = hit.entity;
+      const idx = this.state.props.indexOf(prop);
+      if (idx !== -1) this.state.props.splice(idx, 1);
 
-      const pos = IsoMath.toScreen(col, row);
-      this.state.spawnParticles(pos.x, pos.y - 10, CONFIG.PALETTE.pastelButter, 12);
-      this.state.addFloatingText(pos.x, pos.y - 26, `+${amount} ${resource}`, CONFIG.PALETTE.pastelButter);
+      const res = prop.type === "tree" ? "wood" : "materials";
+      const amt = prop.type === "tree" ? 14 : 12;
+      this.state.resources[res] += amt;
+
+      this.state.spawnParticles(prop.x, prop.y, CONFIG.PALETTE.pastelButter, 12);
+      this.state.addFloatingText(prop.x, prop.y - 24, `+${amt} ${res}`, "#8f6218");
       this.recalculateStats();
       this.bus.emit("ui:refresh");
       return true;
     }
 
-    demolishTile(col, row) {
-      const cell = this.state.getCell(col, row);
-      if (!cell || !cell.building) {
-        this.bus.emit("toast", { message: "No structure on this tile.", warn: true });
+    demolishAt(x, y) {
+      const hit = this.findEntityAt(x, y);
+      if (!hit || hit.kind !== "building") {
+        this.bus.emit("toast", { message: "Click a building to clear it.", warn: true });
         return false;
       }
 
-      const def = CONFIG.BUILDINGS[cell.building.id];
+      const b = hit.entity;
+      const def = CONFIG.BUILDINGS[b.id];
       for (const [res, amt] of Object.entries(def.cost)) {
         this.state.resources[res] += Math.floor(amt * 0.5);
       }
-      cell.building = null;
 
-      const pos = IsoMath.toScreen(col, row);
-      this.state.spawnParticles(pos.x, pos.y - 10, CONFIG.PALETTE.pastelRose, 10);
-      this.state.addFloatingText(pos.x, pos.y - 26, `Cleared ${def.name}`, CONFIG.PALETTE.pastelRose);
+      const idx = this.state.buildings.indexOf(b);
+      if (idx !== -1) this.state.buildings.splice(idx, 1);
+
+      this.state.spawnParticles(b.x, b.y, CONFIG.PALETTE.pastelPink, 10);
+      this.state.addFloatingText(b.x, b.y - 28, `Cleared ${def.name}`, "#b3554b");
 
       this.recalculateStats();
       if (this.state.population > this.state.popCap) {
@@ -854,536 +856,355 @@
   }
 
   /* ------------------------------------------------------------------------
-     7. PainterlyArt — Hand-Painted Isometric Primitives & Buildings
+     7. CartoonArt — Rounded, Charming Soft-Cartoon Vector Artwork
      ------------------------------------------------------------------------ */
-  const PainterlyArt = {
-    drawDiamondPath(ctx, x, y, w, h) {
-      const hw = w * 0.5;
-      const hh = h * 0.5;
+  const CartoonArt = {
+    drawRoundedRect(ctx, x, y, w, h, r) {
       ctx.beginPath();
-      ctx.moveTo(x, y - hh);
-      ctx.lineTo(x + hw, y);
-      ctx.lineTo(x, y + hh);
-      ctx.lineTo(x - hw, y);
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
       ctx.closePath();
     },
 
-    drawTile(ctx, cell, x, y, time, isEdgeBottomLeft, isEdgeBottomRight) {
-      const w = CONFIG.TILE_W;
-      const h = CONFIG.TILE_H;
-      const hw = w * 0.5;
-      const hh = h * 0.5;
-      const isWater = cell.tile === "water";
-      const ty = isWater ? y + CONFIG.WATER_DROP : y;
-
-      // 3D Extruded Earthy Skirt for outer edges or riverbanks
-      if (!isWater) {
-        const depth = CONFIG.LAND_DEPTH;
-        // Left-facing earthy bank
-        ctx.fillStyle = isEdgeBottomLeft ? "#694a36" : "#5e4331";
-        ctx.beginPath();
-        ctx.moveTo(x - hw, ty);
-        ctx.lineTo(x, ty + hh);
-        ctx.lineTo(x, ty + hh + depth);
-        ctx.lineTo(x - hw, ty + depth);
-        ctx.closePath();
-        ctx.fill();
-
-        // Right-facing earthy bank
-        ctx.fillStyle = isEdgeBottomRight ? "#856248" : "#75553e";
-        ctx.beginPath();
-        ctx.moveTo(x + hw, ty);
-        ctx.lineTo(x, ty + hh);
-        ctx.lineTo(x, ty + hh + depth);
-        ctx.lineTo(x + hw, ty + depth);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        // Recessed water depth skirt on outer map edges
-        if (isEdgeBottomLeft || isEdgeBottomRight) {
-          ctx.fillStyle = "#19676e";
-          ctx.beginPath();
-          ctx.moveTo(x - hw, ty);
-          ctx.lineTo(x, ty + hh);
-          ctx.lineTo(x + hw, ty);
-          ctx.lineTo(x + hw, ty + 8);
-          ctx.lineTo(x, ty + hh + 8);
-          ctx.lineTo(x - hw, ty + 8);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-
-      // Top Diamond Surface with Painterly Gradients
-      this.drawDiamondPath(ctx, x, ty, w + 0.8, h + 0.8);
-      if (isWater) {
-        const grad = ctx.createLinearGradient(x - hw, ty - hh, x + hw, ty + hh);
-        grad.addColorStop(0, "#38b3b4");
-        grad.addColorStop(0.55, "#28949c");
-        grad.addColorStop(1, "#1e7982");
-        ctx.fillStyle = grad;
-        ctx.fill();
-
-        // Animated turquoise ripples & golden sun-glints
-        const wave = Math.sin(time * 2.1 + cell.col * 0.9 + cell.row * 0.7) * 3;
-        ctx.strokeStyle = "rgba(184, 242, 235, 0.38)";
-        ctx.lineWidth = 1.6;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(x - 14, ty - 2 + wave * 0.4);
-        ctx.quadraticCurveTo(x - 4, ty - 5 + wave * 0.4, x + 6, ty - 1 + wave * 0.4);
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.moveTo(x - 4, ty + 8 - wave * 0.3);
-        ctx.quadraticCurveTo(x + 8, ty + 5 - wave * 0.3, x + 16, ty + 9 - wave * 0.3);
-        ctx.stroke();
-
-        if (cell.seed > 0.65) {
-          const glint = 0.25 + 0.25 * Math.sin(time * 3.5 + cell.seed * 10);
-          ctx.fillStyle = `rgba(250, 226, 140, ${glint.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.arc(x + (cell.seed - 0.8) * 30, ty + 2, 2.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (cell.tile === "fertile") {
-        const grad = ctx.createLinearGradient(x - hw, ty - hh, x + hw, ty + hh);
-        grad.addColorStop(0, "#83a655");
-        grad.addColorStop(1, "#5d7d43");
-        ctx.fillStyle = grad;
-        ctx.fill();
-
-        // Soft painterly loam patches
-        ctx.fillStyle = "rgba(125, 91, 65, 0.28)";
-        ctx.beginPath();
-        ctx.ellipse(x - 6, ty + 2, 16, 7, -0.25, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        const grad = ctx.createLinearGradient(x - hw, ty - hh, x + hw, ty + hh);
-        grad.addColorStop(0, "#82c46c");
-        grad.addColorStop(0.5, "#67ab5d");
-        grad.addColorStop(1, "#4e8f50");
-        ctx.fillStyle = grad;
-        ctx.fill();
-
-        // Subtle grass tufts & pastel wildflowers
-        if (cell.seed > 0.35 && !cell.building) {
-          ctx.strokeStyle = "rgba(164, 224, 128, 0.55)";
-          ctx.lineWidth = 1.3;
-          ctx.beginPath();
-          ctx.moveTo(x - 8, ty + 4);
-          ctx.quadraticCurveTo(x - 10, ty - 2, x - 12, ty - 4);
-          ctx.moveTo(x - 8, ty + 4);
-          ctx.quadraticCurveTo(x - 5, ty - 2, x - 4, ty - 4);
-          ctx.stroke();
-        }
-        if (cell.seed > 0.72 && !cell.building && cell.tile === "grass") {
-          const colors = [CONFIG.PALETTE.pastelRose, CONFIG.PALETTE.pastelButter, CONFIG.PALETTE.pastelLavender];
-          ctx.fillStyle = colors[cell.flowerTint];
-          ctx.beginPath();
-          ctx.arc(x + 11, ty - 2, 2.3, 0, Math.PI * 2);
-          ctx.arc(x + 16, ty + 2, 1.9, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // Soft painterly tile contour
-      this.drawDiamondPath(ctx, x, ty, w, h);
-      ctx.strokeStyle = isWater ? "rgba(22, 102, 110, 0.25)" : "rgba(44, 88, 49, 0.16)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    },
-
-    drawNaturalFeature(ctx, cell, x, y, time) {
-      if (cell.tile === "forest") {
-        const sway = Math.sin(time * 1.6 + cell.seed * 8) * 1.8;
-        this.drawPainterlyTree(ctx, x - 13, y - 4, 1.0, sway);
-        this.drawPainterlyTree(ctx, x + 13, y - 2, 0.9, sway * 0.8);
-        this.drawPainterlyTree(ctx, x + 1, y + 6, 1.12, sway * 1.1);
-      } else if (cell.tile === "stone") {
-        // Soft ground shadow
-        ctx.fillStyle = "rgba(30, 52, 34, 0.26)";
-        ctx.beginPath();
-        ctx.ellipse(x + 2, y + 5, 20, 9, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Warm river-worn boulders
-        this.drawBoulder(ctx, x - 7, y + 1, 12, 9, "#8e8a82", "#b3afa6");
-        this.drawBoulder(ctx, x + 9, y + 3, 9, 7, "#7d7972", "#a39f96");
-        // Moss accent
-        ctx.fillStyle = "#6db05d";
-        ctx.beginPath();
-        ctx.ellipse(x - 9, y - 4, 6, 2.8, -0.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    },
-
-    drawBoulder(ctx, x, y, rx, ry, shadowCol, lightCol) {
-      const grad = ctx.createRadialGradient(x - rx * 0.35, y - ry * 0.4, 2, x, y, rx);
-      grad.addColorStop(0, lightCol);
-      grad.addColorStop(1, shadowCol);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
-    },
-
-    drawPainterlyTree(ctx, x, y, scale, sway) {
+    drawTree(ctx, p, time) {
+      const sway = Math.sin(time * 1.6 + p.seed) * 2.2;
       ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(scale, scale);
+      ctx.translate(p.x, p.y);
+      ctx.scale(p.scale, p.scale);
 
-      // Soft dappled shadow
-      ctx.fillStyle = "rgba(25, 48, 28, 0.24)";
+      // Gentle oval shadow
+      ctx.fillStyle = CONFIG.PALETTE.shadow;
       ctx.beginPath();
-      ctx.ellipse(3, 3, 12, 6, 0, 0, Math.PI * 2);
+      ctx.ellipse(2, 10, 20, 9, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Curved warm trunk
-      ctx.strokeStyle = "#6e4e37";
-      ctx.lineWidth = 4;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(0, 2);
-      ctx.quadraticCurveTo(sway * 0.3, -8, sway * 0.5, -15);
+      // Plump rounded trunk
+      ctx.fillStyle = "#9e7251";
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+      this.drawRoundedRect(ctx, -4.5, -6, 9, 17, 4);
+      ctx.fill();
       ctx.stroke();
 
-      // Layered hand-painted canopy puffs
-      const puffs = [
-        { dx: -6, dy: -16, r: 9, c1: "#589e4e", c2: "#3b753b" },
-        { dx: 6, dy: -15, r: 8.5, c1: "#68b357", c2: "#448241" },
-        { dx: 0, dy: -22, r: 10.5, c1: "#8fd16b", c2: "#509448" }
+      // Adorable overlapping cartoon canopy puffs
+      const palettes = [
+        ["#68b86a", "#8ad67a"],
+        ["#5aa869", "#7bc97a"],
+        ["#76c269", "#a3e07e"]
       ];
-      for (const p of puffs) {
-        const grad = ctx.createRadialGradient(p.dx + sway - 3, p.dy - 3, 1, p.dx + sway, p.dy, p.r);
-        grad.addColorStop(0, p.c1);
-        grad.addColorStop(1, p.c2);
-        ctx.fillStyle = grad;
+      const [darkCol, lightCol] = palettes[p.tint];
+
+      const puffs = [
+        { dx: -11, dy: -13, r: 13 },
+        { dx: 11, dy: -12, r: 12 },
+        { dx: 0, dy: -22, r: 15 }
+      ];
+
+      ctx.fillStyle = darkCol;
+      for (const pf of puffs) {
         ctx.beginPath();
-        ctx.arc(p.dx + sway, p.dy, p.r, 0, Math.PI * 2);
+        ctx.arc(pf.dx + sway, pf.dy, pf.r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
+
+      // Soft top highlight
+      ctx.fillStyle = lightCol;
+      ctx.beginPath();
+      ctx.arc(-2 + sway, -24, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.restore();
     },
 
-    drawBuilding(ctx, b, x, y, time, nightFactor) {
-      // Soft ambient ground shadow
-      ctx.fillStyle = "rgba(24, 44, 28, 0.26)";
+    drawRock(ctx, p) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(p.scale, p.scale);
+
+      ctx.fillStyle = CONFIG.PALETTE.shadow;
       ctx.beginPath();
-      ctx.ellipse(x + 2, y + 4, 26, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(2, 8, 20, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+      ctx.fillStyle = "#b8b3a8";
+      ctx.beginPath();
+      ctx.ellipse(-4, 0, 14, 10, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#d1ccc0";
+      ctx.beginPath();
+      ctx.ellipse(8, 3, 10, 7.5, 0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cute moss cap
+      ctx.fillStyle = "#85cc6e";
+      ctx.beginPath();
+      ctx.ellipse(-6, -6, 7, 3.5, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    },
+
+    drawBuilding(ctx, b, time) {
+      ctx.save();
+      ctx.translate(b.x, b.y);
+
+      const r = CONFIG.BUILDINGS[b.id].radius;
+      ctx.fillStyle = CONFIG.PALETTE.shadow;
+      ctx.beginPath();
+      ctx.ellipse(2, 12, r * 0.9, r * 0.38, 0, 0, Math.PI * 2);
       ctx.fill();
 
       switch (b.id) {
-        case "cottage":
-          this.drawEcoCottage(ctx, x, y, time, b.phase, nightFactor);
-          break;
-        case "farm":
-          this.drawOrganicFarm(ctx, x, y);
-          break;
-        case "garden":
-          this.drawBotanicalGarden(ctx, x, y, time);
-          break;
-        case "harvester":
-          this.drawRainHarvester(ctx, x, y, time);
-          break;
-        case "solar":
-          this.drawSolarArray(ctx, x, y, time);
-          break;
-        case "wind":
-          this.drawWindTurbine(ctx, x, y, time, b.phase);
-          break;
-        case "nursery":
-          this.drawTreeNursery(ctx, x, y, time);
-          break;
-        case "compost":
-          this.drawCompostHub(ctx, x, y);
-          break;
-        case "hall":
-          this.drawEcoHall(ctx, x, y, time, nightFactor);
-          break;
+        case "cottage": this.drawCottage(ctx, time, b.phase); break;
+        case "farm": this.drawFarm(ctx); break;
+        case "garden": this.drawGarden(ctx, time); break;
+        case "harvester": this.drawHarvester(ctx, time); break;
+        case "solar": this.drawSolar(ctx); break;
+        case "wind": this.drawWind(ctx, time, b.phase); break;
+        case "nursery": this.drawNursery(ctx, time); break;
+        case "compost": this.drawCompost(ctx); break;
+        case "hall": this.drawHall(ctx, time); break;
       }
+
+      ctx.restore();
     },
 
-    drawIsoBox(ctx, x, y, w, d, h, leftCol, rightCol, topCol) {
-      // Left wall
-      ctx.fillStyle = leftCol;
+    drawCottage(ctx, time, phase) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      // Plump rounded cream walls
+      ctx.fillStyle = "#fff4dc";
+      this.drawRoundedRect(ctx, -22, -10, 44, 24, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cozy pastel coral-terracotta roof
+      ctx.fillStyle = "#f09c8d";
       ctx.beginPath();
-      ctx.moveTo(x - w, y);
-      ctx.lineTo(x, y + d);
-      ctx.lineTo(x, y + d - h);
-      ctx.lineTo(x - w, y - h);
+      ctx.moveTo(-27, -6);
+      ctx.quadraticCurveTo(0, -34, 27, -6);
+      ctx.quadraticCurveTo(0, -2, -27, -6);
       ctx.closePath();
       ctx.fill();
-
-      // Right wall
-      ctx.fillStyle = rightCol;
-      ctx.beginPath();
-      ctx.moveTo(x + w, y);
-      ctx.lineTo(x, y + d);
-      ctx.lineTo(x, y + d - h);
-      ctx.lineTo(x + w, y - h);
-      ctx.closePath();
-      ctx.fill();
-
-      if (topCol) {
-        ctx.fillStyle = topCol;
-        ctx.beginPath();
-        ctx.moveTo(x, y - d - h);
-        ctx.lineTo(x + w, y - h);
-        ctx.lineTo(x, y + d - h);
-        ctx.lineTo(x - w, y - h);
-        ctx.closePath();
-        ctx.fill();
-      }
-    },
-
-    drawEcoCottage(ctx, x, y, time, phase, nightFactor) {
-      // Warm cob walls
-      this.drawIsoBox(ctx, x, y + 3, 18, 10, 14, "#dfd0b4", "#c5b08f", null);
-
-      // Living moss & wildflower pitched roof
-      ctx.fillStyle = "#5aa656";
-      ctx.beginPath();
-      ctx.moveTo(x - 21, y - 9);
-      ctx.lineTo(x, y - 27);
-      ctx.lineTo(x, y - 1);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "#76c265";
-      ctx.beginPath();
-      ctx.moveTo(x + 21, y - 9);
-      ctx.lineTo(x, y - 27);
-      ctx.lineTo(x, y - 1);
-      ctx.closePath();
-      ctx.fill();
-
-      // Tiny roof blossoms
-      ctx.fillStyle = CONFIG.PALETTE.pastelRose;
-      ctx.beginPath();
-      ctx.arc(x + 7, y - 14, 2, 0, Math.PI * 2);
-      ctx.arc(x - 8, y - 12, 1.8, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Arched wooden door & glowing window
-      ctx.fillStyle = "#6e472b";
-      ctx.beginPath();
-      ctx.arc(x + 8, y + 1, 3.2, Math.PI, 0);
-      ctx.lineTo(x + 11.2, y + 7);
-      ctx.lineTo(x + 4.8, y + 7);
-      ctx.closePath();
-      ctx.fill();
-
-      const glow = nightFactor > 0.15 ? "#ffe37a" : "#f7d988";
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(x - 9, y - 3, 3.2, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.stroke();
 
       // Chimney & curling smoke
-      ctx.fillStyle = "#8c684f";
-      ctx.fillRect(x - 10, y - 28, 5, 10);
+      ctx.fillStyle = "#d99e82";
+      this.drawRoundedRect(ctx, 10, -26, 7, 13, 3);
+      ctx.fill();
+      ctx.stroke();
+
       const puff = (time * 0.7 + phase) % 1;
-      ctx.fillStyle = `rgba(248, 242, 226, ${(0.45 * (1 - puff)).toFixed(2)})`;
+      ctx.fillStyle = `rgba(255, 250, 240, ${(0.65 * (1 - puff)).toFixed(2)})`;
       ctx.beginPath();
-      ctx.arc(x - 7.5 + Math.sin(time * 2 + phase) * 3, y - 30 - puff * 16, 2.5 + puff * 3, 0, Math.PI * 2);
+      ctx.arc(13.5 + Math.sin(time * 2 + phase) * 3, -30 - puff * 16, 3 + puff * 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Arched door & round glowing window
+      ctx.fillStyle = "#9c6d4c";
+      this.drawRoundedRect(ctx, -5, 1, 10, 13, 4);
+      ctx.fill();
+
+      ctx.fillStyle = "#fae084";
+      ctx.beginPath();
+      ctx.arc(-13, 2, 4, 0, Math.PI * 2);
+      ctx.arc(13, 2, 4, 0, Math.PI * 2);
       ctx.fill();
     },
 
-    drawOrganicFarm(ctx, x, y) {
-      // Terraced earthy crop rows
-      const rows = [-6, 0, 6];
-      for (const offset of rows) {
-        ctx.strokeStyle = "#7a583b";
-        ctx.lineWidth = 4.5;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(x - 20, y + offset);
-        ctx.lineTo(x + 2, y + offset - 11);
-        ctx.stroke();
+    drawFarm(ctx) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
 
-        // Lush painted greens & golden wheat tips
-        ctx.strokeStyle = "#8ccf63";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(x - 19, y + offset - 2);
-        ctx.lineTo(x + 1, y + offset - 13);
-        ctx.stroke();
+      // Soft rounded earth patch
+      ctx.fillStyle = "#b58b63";
+      this.drawRoundedRect(ctx, -30, -14, 60, 28, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      // Plump green crops & golden wheat
+      for (let row = -6; row <= 6; row += 6) {
+        for (let cx = -20; cx <= 20; cx += 10) {
+          ctx.fillStyle = row === 0 ? "#fae084" : "#76c96b";
+          ctx.beginPath();
+          ctx.arc(cx, row, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
-      // Golden harvest accents
-      ctx.fillStyle = CONFIG.PALETTE.pastelButter;
-      for (let i = 0; i < 4; i++) {
-        ctx.beginPath();
-        ctx.arc(x - 12 + i * 7, y - 2 - i * 2.5, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
+
+      // Cute tiny barn corner
+      ctx.fillStyle = "#f29d8f";
+      this.drawRoundedRect(ctx, -26, -24, 18, 14, 4);
+      ctx.fill();
+      ctx.stroke();
     },
 
-    drawBotanicalGarden(ctx, x, y, time) {
-      // Curved stone walkway
-      ctx.fillStyle = "#cfc7b8";
+    drawGarden(ctx, time) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      ctx.fillStyle = "#a8de8a";
       ctx.beginPath();
-      ctx.ellipse(x, y, 16, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 28, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Turquoise fountain pond
+      ctx.fillStyle = CONFIG.PALETTE.riverWater;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 11, 7, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Turquoise mini pond in center
-      ctx.fillStyle = CONFIG.PALETTE.waterTurquoise;
-      ctx.beginPath();
-      ctx.ellipse(x, y, 8, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Pastel flower beds around perimeter
       const blooms = [
-        { dx: -16, dy: -2, c: CONFIG.PALETTE.pastelRose },
-        { dx: 15, dy: -1, c: CONFIG.PALETTE.pastelLavender },
-        { dx: -4, dy: -10, c: CONFIG.PALETTE.pastelButter },
-        { dx: 5, dy: 9, c: CONFIG.PALETTE.pastelRose }
+        { dx: -17, dy: -4, c: CONFIG.PALETTE.pastelPink },
+        { dx: 17, dy: -3, c: CONFIG.PALETTE.pastelLavender },
+        { dx: -8, dy: 11, c: CONFIG.PALETTE.pastelButter },
+        { dx: 9, dy: -11, c: CONFIG.PALETTE.pastelPink }
       ];
       for (const b of blooms) {
-        const bob = Math.sin(time * 2 + b.dx) * 0.8;
-        ctx.fillStyle = "#5aa656";
-        ctx.beginPath();
-        ctx.arc(x + b.dx, y + b.dy, 4.5, 0, Math.PI * 2);
-        ctx.fill();
         ctx.fillStyle = b.c;
         ctx.beginPath();
-        ctx.arc(x + b.dx, y + b.dy - 1.5 + bob, 2.6, 0, Math.PI * 2);
+        ctx.arc(b.dx, b.dy + Math.sin(time * 2 + b.dx) * 0.8, 4.5, 0, Math.PI * 2);
         ctx.fill();
       }
     },
 
-    drawRainHarvester(ctx, x, y, time) {
-      // Cedar frame & turquoise water tank
-      this.drawIsoBox(ctx, x, y + 3, 12, 7, 16, "#45b8b8", "#2d9296", "#87e0dd");
-      // Slanted leaf-shaped catchment roof
-      ctx.fillStyle = "#7a583b";
-      ctx.beginPath();
-      ctx.moveTo(x - 16, y - 13);
-      ctx.lineTo(x + 2, y - 24);
-      ctx.lineTo(x + 17, y - 14);
-      ctx.lineTo(x - 1, y - 5);
-      ctx.closePath();
-      ctx.fill();
+    drawHarvester(ctx, time) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
 
-      // Animated water droplet
+      ctx.fillStyle = "#6fd0de";
+      this.drawRoundedRect(ctx, -14, -14, 28, 26, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#a87e58";
+      ctx.beginPath();
+      ctx.ellipse(0, -14, 17, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
       const drop = (time * 1.4) % 1;
-      ctx.fillStyle = "#b8f2eb";
+      ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.arc(x - 10, y - 10 + drop * 10, 1.8, 0, Math.PI * 2);
+      ctx.arc(-8, -6 + drop * 12, 2.2, 0, Math.PI * 2);
       ctx.fill();
     },
 
-    drawSolarArray(ctx, x, y, time) {
-      // Timber mounts
-      ctx.strokeStyle = "#6e4e37";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(x - 8, y + 2);
-      ctx.lineTo(x - 8, y - 8);
-      ctx.moveTo(x + 8, y + 2);
-      ctx.lineTo(x + 8, y - 8);
+    drawSolar(ctx) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      ctx.fillStyle = "#5ba4cf";
+      this.drawRoundedRect(ctx, -24, -12, 22, 20, 5);
+      ctx.fill();
       ctx.stroke();
 
-      // Angled sapphire-teal solar panel
-      const grad = ctx.createLinearGradient(x - 18, y - 18, x + 18, y);
-      grad.addColorStop(0, "#245c7a");
-      grad.addColorStop(0.5, "#3282a6");
-      grad.addColorStop(1, "#1c4861");
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.moveTo(x - 18, y - 6);
-      ctx.lineTo(x - 2, y - 19);
-      ctx.lineTo(x + 19, y - 9);
-      ctx.lineTo(x + 3, y + 4);
-      ctx.closePath();
+      this.drawRoundedRect(ctx, 2, -12, 22, 20, 5);
       ctx.fill();
+      ctx.stroke();
 
-      // Golden sun-glint
-      const shimmer = 0.2 + 0.25 * Math.sin(time * 2.5);
-      ctx.strokeStyle = `rgba(250, 226, 140, ${shimmer.toFixed(2)})`;
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.beginPath();
+      ctx.moveTo(-18, -5);
+      ctx.lineTo(-8, -5);
+      ctx.moveTo(8, -5);
+      ctx.lineTo(18, -5);
       ctx.stroke();
     },
 
-    drawWindTurbine(ctx, x, y, time, phase) {
-      // Graceful tapered tower
-      ctx.fillStyle = "#f2eee1";
-      ctx.beginPath();
-      ctx.moveTo(x - 3.5, y + 3);
-      ctx.lineTo(x - 1.5, y - 34);
-      ctx.lineTo(x + 1.5, y - 34);
-      ctx.lineTo(x + 3.5, y + 3);
-      ctx.closePath();
-      ctx.fill();
+    drawWind(ctx, time, phase) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
 
-      // Smooth rotating blades
+      ctx.fillStyle = "#fffaf0";
+      this.drawRoundedRect(ctx, -5, -28, 10, 38, 5);
+      ctx.fill();
+      ctx.stroke();
+
       ctx.save();
-      ctx.translate(x, y - 34);
+      ctx.translate(0, -26);
       ctx.rotate(time * 2.2 + phase);
       ctx.fillStyle = "#ffffff";
       for (let i = 0; i < 3; i++) {
         ctx.rotate((Math.PI * 2) / 3);
         ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.quadraticCurveTo(3.5, -8, 0.8, -19);
-        ctx.quadraticCurveTo(-1.5, -9, 0, 0);
+        ctx.ellipse(0, -11, 3.5, 11, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
       ctx.restore();
 
-      ctx.fillStyle = "#7dd88f";
+      ctx.fillStyle = CONFIG.PALETTE.pastelMint;
       ctx.beginPath();
-      ctx.arc(x, y - 34, 3, 0, Math.PI * 2);
+      ctx.arc(0, -26, 4.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
     },
 
-    drawTreeNursery(ctx, x, y, time) {
-      // Cozy wooden potting border
-      this.drawIsoBox(ctx, x, y + 3, 18, 9, 4, "#856248", "#6b4d38", "#6d8c4d");
-      const sway = Math.sin(time * 1.8) * 1.3;
-      this.drawPainterlyTree(ctx, x - 9, y - 1, 0.72, sway);
-      this.drawPainterlyTree(ctx, x + 8, y - 1, 0.78, sway * 0.9);
-      this.drawPainterlyTree(ctx, x, y + 4, 0.85, sway * 1.1);
+    drawNursery(ctx, time) {
+      this.drawTree(ctx, { x: -12, y: -2, scale: 0.68, tint: 0, seed: 1 }, time);
+      this.drawTree(ctx, { x: 12, y: -2, scale: 0.72, tint: 2, seed: 2 }, time);
+      this.drawTree(ctx, { x: 0, y: 6, scale: 0.78, tint: 1, seed: 3 }, time);
     },
 
-    drawCompostHub(ctx, x, y) {
-      this.drawIsoBox(ctx, x - 6, y + 2, 10, 6, 9, "#7d5b41", "#664933", "#649c4e");
-      this.drawIsoBox(ctx, x + 8, y + 4, 9, 5, 7, "#9c785b", "#7d5b41", "#7dd88f");
-      // Pastel sorting bin accent
-      ctx.fillStyle = CONFIG.PALETTE.pastelButter;
-      ctx.beginPath();
-      ctx.arc(x - 10, y + 5, 3, 0, Math.PI * 2);
+    drawCompost(ctx) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      ctx.fillStyle = "#c29b70";
+      this.drawRoundedRect(ctx, -18, -8, 16, 18, 5);
       ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#85cf8f";
+      this.drawRoundedRect(ctx, 2, -8, 16, 18, 5);
+      ctx.fill();
+      ctx.stroke();
     },
 
-    drawEcoHall(ctx, x, y, time, nightFactor) {
-      // Grand stone & timber base
-      this.drawIsoBox(ctx, x, y + 4, 22, 12, 15, "#ebe2ce", "#cfc2a8", null);
+    drawHall(ctx, time) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
 
-      // Glass conservatory dome
-      const domeGrad = ctx.createRadialGradient(x - 4, y - 22, 2, x, y - 16, 18);
-      domeGrad.addColorStop(0, "rgba(184, 242, 235, 0.9)");
-      domeGrad.addColorStop(1, "rgba(69, 184, 184, 0.75)");
-      ctx.fillStyle = domeGrad;
+      ctx.fillStyle = "#fff6e3";
+      this.drawRoundedRect(ctx, -30, -14, 60, 28, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Pastel sky-mint dome roof
+      ctx.fillStyle = "#85cfa8";
       ctx.beginPath();
-      ctx.arc(x, y - 13, 14, Math.PI, 0);
+      ctx.moveTo(-34, -10);
+      ctx.quadraticCurveTo(0, -42, 34, -10);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
 
-      // Warm lantern glow
-      const lantern = nightFactor > 0.15 ? "#ffe787" : "#f6cf65";
-      ctx.fillStyle = lantern;
+      // Cheerful golden sun emblem
+      ctx.fillStyle = CONFIG.PALETTE.pastelButter;
       ctx.beginPath();
-      ctx.arc(x, y - 28 + Math.sin(time * 2) * 0.4, 3, 0, Math.PI * 2);
+      ctx.arc(0, -20 + Math.sin(time * 2) * 0.6, 5, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "#5c4332";
-      ctx.fillRect(x - 4, y + 3, 8, 9);
+      ctx.fillStyle = "#9c6d4c";
+      this.drawRoundedRect(ctx, -6, 0, 12, 14, 5);
+      ctx.fill();
     }
   };
 
   /* ------------------------------------------------------------------------
-     8. Renderer — Depth-Sorted 2.5D Scene & Atmospheric Lighting
+     8. Renderer — Continuous World, Curved Roads, River, Birds & People
      ------------------------------------------------------------------------ */
   class Renderer {
     constructor(canvas, state, sim) {
@@ -1412,24 +1233,13 @@
       };
     }
 
-    getNightFactor() {
-      const p = this.state.dayProgress;
-      if (p > 0.72 && p < 0.86) return (p - 0.72) / 0.14;
-      if (p >= 0.86) return (1 - p) / 0.14;
-      return 0;
-    }
-
     render(dt) {
       this.time += dt;
       const ctx = this.ctx;
-      const { camera, cols, rows } = this.state;
-      const nightFactor = this.getNightFactor();
+      const { camera } = this.state;
 
-      // Atmospheric background gradient
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, this.height);
-      bgGrad.addColorStop(0, CONFIG.PALETTE.skyTop);
-      bgGrad.addColorStop(1, CONFIG.PALETTE.skyBottom);
-      ctx.fillStyle = bgGrad;
+      // Seamless lush green meadow base
+      ctx.fillStyle = CONFIG.PALETTE.grassBase;
       ctx.fillRect(0, 0, this.width, this.height);
 
       ctx.save();
@@ -1437,144 +1247,250 @@
       ctx.scale(camera.zoom, camera.zoom);
       ctx.translate(-camera.x, -camera.y);
 
-      // 1. Isometric Terrain (back-to-front)
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const cell = this.state.grid[r][c];
-          const pos = IsoMath.toScreen(c, r);
-          PainterlyArt.drawTile(ctx, cell, pos.x, pos.y, this.time, r === rows - 1, c === cols - 1);
-        }
-      }
-
-      // 2. Hover & Selection Diamond Highlights
-      this.drawTileHighlights(ctx);
-
-      // 3. Depth-sorted Trees, Rocks, Buildings & Villagers
-      const villagersByDepth = this.state.villagers
-        .map((v) => ({ v, depth: v.col + v.row }))
-        .sort((a, b) => a.depth - b.depth);
-      let vIdx = 0;
-
-      for (let sum = 0; sum <= cols + rows - 2; sum++) {
-        for (let r = 0; r < rows; r++) {
-          const c = sum - r;
-          if (c < 0 || c >= cols) continue;
-          const cell = this.state.grid[r][c];
-          const pos = IsoMath.toScreen(c, r);
-
-          if (cell.building) {
-            PainterlyArt.drawBuilding(ctx, cell.building, pos.x, pos.y, this.time, nightFactor);
-          } else {
-            PainterlyArt.drawNaturalFeature(ctx, cell, pos.x, pos.y, this.time);
-          }
-        }
-
-        while (vIdx < villagersByDepth.length && villagersByDepth[vIdx].depth <= sum + 0.5) {
-          this.drawVillager(ctx, villagersByDepth[vIdx].v);
-          vIdx++;
-        }
-      }
-
-      // 4. Drifting Cloud Shadows over the Valley
-      ctx.save();
-      for (const cloud of this.state.clouds) {
-        ctx.fillStyle = "rgba(18, 36, 28, 0.09)";
+      // 1. Soft rolling meadow patches
+      for (const patch of this.state.meadowPatches) {
+        ctx.fillStyle = patch.light ? "rgba(165, 224, 132, 0.38)" : "rgba(98, 173, 86, 0.25)";
         ctx.beginPath();
-        ctx.ellipse(cloud.x, cloud.y, cloud.rx, cloud.ry, 0, 0, Math.PI * 2);
+        ctx.ellipse(patch.x, patch.y, patch.rx, patch.ry, patch.rot, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.restore();
 
-      // 5. Ambient Pollen / Butterflies / Evening Fireflies
-      this.drawAmbientMotes(ctx, nightFactor);
+      // 2. Wildflowers
+      for (const f of this.state.flowers) {
+        const bob = Math.sin(this.time * 2 + f.phase) * 0.6;
+        ctx.fillStyle = f.color;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y + bob, f.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      // 6. Particles & Floating Text
+      // 3. Flowing Continuous River
+      this.drawRiver(ctx);
+
+      // 4. Curved Town Roads, Plaza & Wooden Bridge
+      this.drawRoadsAndBridge(ctx);
+
+      // 5. Placement / Selection Ring (no square boxes!)
+      this.drawInteractionRing(ctx);
+
+      // 6. Depth-sorted Trees, Rocks, Buildings & Tiny Villagers
+      const drawables = [];
+      for (const p of this.state.props) drawables.push({ y: p.y, kind: "prop", data: p });
+      for (const b of this.state.buildings) drawables.push({ y: b.y, kind: "building", data: b });
+      for (const v of this.state.villagers) drawables.push({ y: v.y, kind: "villager", data: v });
+      drawables.sort((a, b) => a.y - b.y);
+
+      for (const item of drawables) {
+        if (item.kind === "prop") {
+          if (item.data.type === "tree") CartoonArt.drawTree(ctx, item.data, this.time);
+          else CartoonArt.drawRock(ctx, item.data);
+        } else if (item.kind === "building") {
+          CartoonArt.drawBuilding(ctx, item.data, this.time);
+        } else {
+          this.drawVillager(ctx, item.data);
+        }
+      }
+
+      // 7. Drifting Soft Cloud Shadows
+      for (const c of this.state.clouds) {
+        ctx.fillStyle = "rgba(44, 72, 40, 0.08)";
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 8. Tiny Flying Birds + Soft Shadows
+      this.drawBirds(ctx);
+
+      // 9. Particles & Floating Text
       this.drawFX(ctx);
 
       ctx.restore();
 
-      // 7. Atmospheric Sunlight & Golden Hour / Twilight Lighting
-      this.drawAtmosphericLighting(ctx, nightFactor);
+      // 10. Warm Golden Sunlight Wash
+      this.drawSunlightWash(ctx);
+    }
+
+    drawRiver(ctx) {
+      const step = 30;
+      const drawRiverStroke = (width, color, offset = 0) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        for (let x = -60; x <= CONFIG.WORLD_W + 60; x += step) {
+          const y = WorldGeometry.riverY(x) + offset;
+          if (x === -60) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      };
+
+      // Sandy bank -> Deep turquoise -> Bright turquoise
+      drawRiverStroke(CONFIG.PALETTE.riverBank ? 104 : 104, CONFIG.PALETTE.riverBank);
+      drawRiverStroke(84, CONFIG.PALETTE.riverDeep);
+      drawRiverStroke(72, CONFIG.PALETTE.riverWater);
+
+      // Animated flowing ripples
+      ctx.strokeStyle = "rgba(216, 247, 250, 0.55)";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      for (let x = 40; x < CONFIG.WORLD_W; x += 110) {
+        const flowX = (x + this.time * 36) % CONFIG.WORLD_W;
+        const ry = WorldGeometry.riverY(flowX);
+        ctx.beginPath();
+        ctx.moveTo(flowX - 16, ry - 10);
+        ctx.quadraticCurveTo(flowX, ry - 15, flowX + 16, ry - 10);
+        ctx.stroke();
+      }
+    }
+
+    drawRoadsAndBridge(ctx) {
+      const drawCurve = (pts, width, color) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length - 1; i++) {
+          const mx = (pts[i].x + pts[i + 1].x) * 0.5;
+          const my = (pts[i].y + pts[i + 1].y) * 0.5;
+          ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+        }
+        const last = pts[pts.length - 1];
+        ctx.lineTo(last.x, last.y);
+        ctx.stroke();
+      };
+
+      for (const path of WorldGeometry.ROAD_PATHS) {
+        drawCurve(path, 40, CONFIG.PALETTE.roadBorder);
+        drawCurve(path, 32, CONFIG.PALETTE.roadSand);
+      }
+
+      // Cozy Circular Town Plaza
+      const { x, y, radius } = WorldGeometry.PLAZA;
+      ctx.fillStyle = CONFIG.PALETTE.roadBorder;
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = CONFIG.PALETTE.roadSand;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cute center flower planter in the plaza
+      ctx.fillStyle = "#8fd47a";
+      ctx.beginPath();
+      ctx.arc(x, y, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = CONFIG.PALETTE.pastelPink;
+      ctx.beginPath();
+      ctx.arc(x - 5, y - 3, 4, 0, Math.PI * 2);
+      ctx.arc(x + 5, y + 2, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = CONFIG.PALETTE.pastelButter;
+      ctx.beginPath();
+      ctx.arc(x + 2, y - 6, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Arched Wooden Bridge over the River
+      const bx = WorldGeometry.BRIDGE.x;
+      const by = WorldGeometry.riverY(bx);
+      ctx.fillStyle = "#b58259";
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+      CartoonArt.drawRoundedRect(ctx, bx - 22, by - 48, 44, 96, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bridge planks & railings
+      ctx.strokeStyle = "#8c5e3b";
+      for (let py = by - 36; py <= by + 36; py += 12) {
+        ctx.beginPath();
+        ctx.moveTo(bx - 18, py);
+        ctx.lineTo(bx + 18, py);
+        ctx.stroke();
+      }
     }
 
     drawVillager(ctx, v) {
-      const pos = IsoMath.toScreen(v.col, v.row);
-      const bob = Math.abs(Math.sin(this.time * 6 + v.col * 3)) * 1.5;
-
-      ctx.fillStyle = "rgba(20, 40, 24, 0.25)";
+      const bob = Math.abs(Math.sin(v.phase)) * 2;
+      ctx.fillStyle = CONFIG.PALETTE.shadow;
       ctx.beginPath();
-      ctx.ellipse(pos.x, pos.y + 1, 4.5, 2.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(v.x, v.y + 5, 6, 3, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Plump cartoon body
       ctx.fillStyle = v.outfit;
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y - 4 - bob, 4, 0, Math.PI * 2);
+      ctx.arc(v.x, v.y - bob, 5.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
-      ctx.fillStyle = "#f7d3b5";
+      // Head & cute hat
+      ctx.fillStyle = "#ffe0c2";
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y - 9 - bob, 2.6, 0, Math.PI * 2);
+      ctx.arc(v.x, v.y - 7 - bob, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = v.hat;
+      ctx.beginPath();
+      ctx.arc(v.x, v.y - 9.5 - bob, 3.5, Math.PI, 0);
       ctx.fill();
     }
 
-    drawTileHighlights(ctx) {
-      const { hoveredTile, selectedTile, activeTool } = this.state;
+    drawBirds(ctx) {
+      for (const b of this.state.birds) {
+        const wing = Math.sin(b.flapPhase) * 4.5;
 
-      if (selectedTile) {
-        const pos = IsoMath.toScreen(selectedTile.col, selectedTile.row);
-        PainterlyArt.drawDiamondPath(ctx, pos.x, pos.y, CONFIG.TILE_W, CONFIG.TILE_H);
-        ctx.strokeStyle = CONFIG.PALETTE.pastelButter;
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-      }
-
-      if (hoveredTile) {
-        const { col, row } = hoveredTile;
-        const cell = this.state.getCell(col, row);
-        const pos = IsoMath.toScreen(col, row);
-        const ty = cell?.tile === "water" ? pos.y + CONFIG.WATER_DROP : pos.y;
-
-        let stroke = "rgba(248, 242, 226, 0.78)";
-        let fill = "rgba(248, 242, 226, 0.14)";
-
-        if (activeTool.startsWith("build:")) {
-          const valid = this.sim.canPlaceBuilding(col, row, activeTool.split(":")[1]).ok;
-          stroke = valid ? "rgba(125, 216, 143, 0.95)" : "rgba(229, 122, 110, 0.95)";
-          fill = valid ? "rgba(125, 216, 143, 0.24)" : "rgba(229, 122, 110, 0.24)";
-        }
-
-        PainterlyArt.drawDiamondPath(ctx, pos.x, ty, CONFIG.TILE_W, CONFIG.TILE_H);
-        ctx.fillStyle = fill;
+        // Soft tiny shadow far below
+        ctx.fillStyle = "rgba(44, 72, 40, 0.12)";
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y + 42, 6, 2.5, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = 2.2;
+
+        // Rounded cartoon bird wings
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(b.x - 7, b.y - wing);
+        ctx.quadraticCurveTo(b.x - 3, b.y - 3, b.x, b.y);
+        ctx.quadraticCurveTo(b.x + 3, b.y - 3, b.x + 7, b.y - wing);
         ctx.stroke();
       }
     }
 
-    drawAmbientMotes(ctx, nightFactor) {
-      for (const m of this.state.ambientMotes) {
-        const pos = IsoMath.toScreen(m.col, m.row);
-        const y = pos.y - m.height + Math.sin(m.phase) * 5;
-        if (nightFactor > 0.2) {
-          // Warm firefly glow at dusk/night
-          ctx.fillStyle = `rgba(250, 226, 140, ${(0.45 + 0.4 * Math.sin(m.phase * 2)).toFixed(2)})`;
-          ctx.beginPath();
-          ctx.arc(pos.x, y, 2.3, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (m.isButterfly) {
-          const wing = 2 + Math.abs(Math.sin(m.phase * 4)) * 2;
-          ctx.fillStyle = m.tint;
-          ctx.beginPath();
-          ctx.ellipse(pos.x - 1.5, y, wing, 1.5, -0.3, 0, Math.PI * 2);
-          ctx.ellipse(pos.x + 1.5, y, wing, 1.5, 0.3, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = "rgba(250, 235, 175, 0.38)";
-          ctx.beginPath();
-          ctx.arc(pos.x, y, 1.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
+    drawInteractionRing(ctx) {
+      const { hoveredPos, activeTool, selectedEntity } = this.state;
+
+      if (selectedEntity) {
+        const e = selectedEntity.entity;
+        const r = selectedEntity.kind === "building" ? CONFIG.BUILDINGS[e.id].radius : e.radius;
+        ctx.strokeStyle = CONFIG.PALETTE.pastelButter;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, r + 6, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (hoveredPos && activeTool.startsWith("build:")) {
+        const bId = activeTool.split(":")[1];
+        const r = CONFIG.BUILDINGS[bId].radius;
+        const valid = this.sim.canPlaceBuilding(hoveredPos.x, hoveredPos.y, bId).ok;
+        ctx.fillStyle = valid ? "rgba(155, 224, 181, 0.35)" : "rgba(245, 169, 169, 0.35)";
+        ctx.strokeStyle = valid ? "#4ea85e" : "#d96b62";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(hoveredPos.x, hoveredPos.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
     }
 
@@ -1583,7 +1499,7 @@
         ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * 0.6, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
@@ -1592,7 +1508,7 @@
       ctx.textAlign = "center";
       for (const ft of this.state.floatingTexts) {
         ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
-        ctx.fillStyle = "rgba(18, 30, 22, 0.85)";
+        ctx.fillStyle = "rgba(255, 250, 238, 0.9)";
         ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
         ctx.fillStyle = ft.color;
         ctx.fillText(ft.text, ft.x, ft.y);
@@ -1600,41 +1516,25 @@
       ctx.globalAlpha = 1;
     }
 
-    drawAtmosphericLighting(ctx, nightFactor) {
-      // Soft golden sunbeam wash from upper-left during daytime
-      const sunAlpha = Math.max(0.04, 0.14 * (1 - nightFactor));
-      const sunGrad = ctx.createRadialGradient(0, 0, 40, 0, 0, this.width * 0.78);
-      sunGrad.addColorStop(0, `rgba(255, 228, 150, ${sunAlpha.toFixed(3)})`);
-      sunGrad.addColorStop(1, "rgba(255, 228, 150, 0)");
+    drawSunlightWash(ctx) {
+      const p = this.state.dayProgress;
+      const sunGrad = ctx.createRadialGradient(0, 0, 40, 0, 0, this.width * 0.8);
+      sunGrad.addColorStop(0, "rgba(255, 236, 175, 0.18)");
+      sunGrad.addColorStop(1, "rgba(255, 236, 175, 0)");
       ctx.fillStyle = sunGrad;
       ctx.fillRect(0, 0, this.width, this.height);
 
-      // Golden hour / twilight atmospheric tint
-      const p = this.state.dayProgress;
-      if (p > 0.58 && p <= 0.74) {
-        const golden = Math.sin(((p - 0.58) / 0.16) * Math.PI) * 0.14;
-        ctx.fillStyle = `rgba(245, 168, 82, ${golden.toFixed(3)})`;
+      // Gentle warm sunset glow
+      if (p > 0.65) {
+        const evening = Math.sin(((p - 0.65) / 0.35) * Math.PI) * 0.16;
+        ctx.fillStyle = `rgba(245, 176, 115, ${evening.toFixed(3)})`;
         ctx.fillRect(0, 0, this.width, this.height);
       }
-      if (nightFactor > 0.01) {
-        ctx.fillStyle = `rgba(18, 34, 56, ${(nightFactor * 0.34).toFixed(3)})`;
-        ctx.fillRect(0, 0, this.width, this.height);
-      }
-
-      // Gentle painterly vignette
-      const vig = ctx.createRadialGradient(
-        this.width * 0.5, this.height * 0.5, this.width * 0.32,
-        this.width * 0.5, this.height * 0.5, this.width * 0.75
-      );
-      vig.addColorStop(0, "rgba(0,0,0,0)");
-      vig.addColorStop(1, "rgba(10, 20, 15, 0.32)");
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, this.width, this.height);
     }
   }
 
   /* ------------------------------------------------------------------------
-     9. InputHandler — Isometric Picking, Pan & Zoom
+     9. InputHandler — Smooth Pan, Zoom & Continuous World Picking
      ------------------------------------------------------------------------ */
   class InputHandler {
     constructor(canvas, state, renderer, sim, bus) {
@@ -1650,14 +1550,6 @@
       this.lastMouse = { x: 0, y: 0 };
 
       this.bindEvents();
-    }
-
-    pickTile(clientX, clientY) {
-      const world = this.renderer.screenToWorld(clientX, clientY);
-      const iso = IsoMath.toGrid(world.x, world.y);
-      const col = Math.round(iso.col);
-      const row = Math.round(iso.row);
-      return this.state.getCell(col, row) ? { col, row } : null;
     }
 
     bindEvents() {
@@ -1680,15 +1572,17 @@
           this.lastMouse = { x: e.clientX, y: e.clientY };
         }
 
-        this.state.hoveredTile = e.target === this.canvas ? this.pickTile(e.clientX, e.clientY) : null;
+        this.state.hoveredPos = e.target === this.canvas
+          ? this.renderer.screenToWorld(e.clientX, e.clientY)
+          : null;
       });
 
       window.addEventListener("mouseup", (e) => {
         if (!this.isDragging) return;
         this.isDragging = false;
         if (!this.dragMoved && e.target === this.canvas) {
-          const picked = this.pickTile(e.clientX, e.clientY);
-          if (picked) this.handleTileClick(picked.col, picked.row);
+          const world = this.renderer.screenToWorld(e.clientX, e.clientY);
+          this.handleWorldClick(world.x, world.y);
         }
       });
 
@@ -1706,7 +1600,7 @@
           this.bus.emit("ui:refresh");
         } else if (e.key === "Escape") {
           this.state.activeTool = "select";
-          this.state.selectedTile = null;
+          this.state.selectedEntity = null;
           this.bus.emit("ui:refresh");
         } else if (e.key === "1") {
           this.state.activeTool = "select";
@@ -1742,33 +1636,28 @@
     }
 
     centerCamera() {
-      const center = IsoMath.toScreen(this.state.cols / 2 - 0.5, this.state.rows / 2 - 0.5);
-      this.state.camera.x = center.x;
-      this.state.camera.y = center.y;
-      this.state.camera.zoom = 1.05;
+      this.state.camera.x = WorldGeometry.PLAZA.x;
+      this.state.camera.y = WorldGeometry.PLAZA.y + 70;
+      this.state.camera.zoom = 1.0;
     }
 
     clampCamera() {
-      const maxX = this.state.cols * CONFIG.TILE_W * 0.55;
-      const maxY = this.state.rows * CONFIG.TILE_H;
-      this.state.camera.x = Math.max(-maxX, Math.min(maxX, this.state.camera.x));
-      this.state.camera.y = Math.max(-100, Math.min(maxY + 100, this.state.camera.y));
+      this.state.camera.x = Math.max(120, Math.min(CONFIG.WORLD_W - 120, this.state.camera.x));
+      this.state.camera.y = Math.max(120, Math.min(CONFIG.WORLD_H - 120, this.state.camera.y));
     }
 
-    handleTileClick(col, row) {
-      const cell = this.state.getCell(col, row);
-      if (!cell) return;
-
+    handleWorldClick(x, y) {
       const tool = this.state.activeTool;
       if (tool === "select") {
-        this.state.selectedTile = { col, row };
-        this.bus.emit("inspector:open", cell);
+        const hit = this.sim.findEntityAt(x, y);
+        this.state.selectedEntity = hit;
+        if (hit) this.bus.emit("inspector:open", hit);
       } else if (tool === "gather") {
-        this.sim.gatherTile(col, row);
+        this.sim.gatherAt(x, y);
       } else if (tool === "demolish") {
-        this.sim.demolishTile(col, row);
+        this.sim.demolishAt(x, y);
       } else if (tool.startsWith("build:")) {
-        this.sim.placeBuilding(col, row, tool.split(":")[1]);
+        this.sim.placeBuilding(x, y, tool.split(":")[1]);
       }
     }
   }
@@ -1861,19 +1750,19 @@
 
       document.getElementById("btn-save").addEventListener("click", () => {
         localStorage.setItem(CONFIG.STORAGE_KEY, this.state.serialize());
-        this.showToast("Valley saved to browser storage!");
+        this.showToast("Town saved!");
       });
 
       document.getElementById("btn-reset").addEventListener("click", () => {
         localStorage.removeItem(CONFIG.STORAGE_KEY);
         this.state.reset(true);
         this.sim.recalculateStats();
-        this.showToast("Generated a fresh Eco Valley!");
+        this.showToast("Created a fresh Eco Village!");
       });
 
       document.getElementById("btn-close-inspector").addEventListener("click", () => {
         this.el.inspector.classList.add("hidden");
-        this.state.selectedTile = null;
+        this.state.selectedEntity = null;
       });
 
       const toggleHelp = (show) => this.el.helpModal.classList.toggle("hidden", !show);
@@ -1895,7 +1784,7 @@
         this.renderLogs();
       });
       this.bus.on("toast", ({ message, warn }) => this.showToast(message, warn));
-      this.bus.on("inspector:open", (cell) => this.openInspector(cell));
+      this.bus.on("inspector:open", (hit) => this.openInspector(hit));
     }
 
     refresh() {
@@ -1944,24 +1833,22 @@
 
     getTimePhaseLabel() {
       const p = this.state.dayProgress;
-      if (p < 0.25) return "Golden Dawn";
-      if (p < 0.58) return "Sunlit Day";
-      if (p < 0.75) return "Golden Hour";
-      return "Starlit Dusk";
+      if (p < 0.3) return "Sunny Morning";
+      if (p < 0.65) return "Warm Afternoon";
+      return "Golden Evening";
     }
 
-    openInspector(cell) {
-      const tileDef = CONFIG.TILES[cell.tile.toUpperCase()];
+    openInspector(hit) {
       this.el.inspector.classList.remove("hidden");
       this.el.inspectorStats.innerHTML = "";
       this.el.inspectorActions.innerHTML = "";
 
-      if (cell.building) {
-        const bDef = CONFIG.BUILDINGS[cell.building.id];
+      if (hit.kind === "building") {
+        const b = hit.entity;
+        const bDef = CONFIG.BUILDINGS[b.id];
         this.el.inspectorTitle.textContent = `${bDef.icon} ${bDef.name}`;
         this.el.inspectorDesc.textContent = bDef.desc;
-        this.addStatRow("Terrain", tileDef.name);
-        this.addStatRow("Built", `Day ${cell.building.builtDay}`);
+        this.addStatRow("Built", `Day ${b.builtDay}`);
         this.addStatRow("Eco Harmony", `+${bDef.ecoImpact}`);
         if (bDef.popCap) this.addStatRow("Housing", `+${bDef.popCap} Villagers`);
 
@@ -1969,26 +1856,27 @@
         clearBtn.className = "ctrl-btn danger";
         clearBtn.textContent = "🧹 Clear (50% Refund)";
         clearBtn.addEventListener("click", () => {
-          this.sim.demolishTile(cell.col, cell.row);
+          this.sim.demolishAt(b.x, b.y);
           this.el.inspector.classList.add("hidden");
         });
         this.el.inspectorActions.appendChild(clearBtn);
       } else {
-        this.el.inspectorTitle.textContent = tileDef.name;
-        this.el.inspectorDesc.textContent = tileDef.desc;
-        this.addStatRow("Valley Coords", `${cell.col}, ${cell.row}`);
-        this.addStatRow("Buildable", tileDef.buildable ? "Yes" : "No");
+        const p = hit.entity;
+        const isTree = p.type === "tree";
+        this.el.inspectorTitle.textContent = isTree ? "🌳 Cartoon Tree" : "🪨 Mossy Rock";
+        this.el.inspectorDesc.textContent = isTree
+          ? "A lush, rounded meadow tree sheltering songbirds."
+          : "A smooth, moss-topped boulder from the valley.";
+        this.addStatRow("Yield", isTree ? "+14 Wood" : "+12 Stone");
 
-        if (tileDef.gatherable) {
-          const gatherBtn = document.createElement("button");
-          gatherBtn.className = "ctrl-btn";
-          gatherBtn.textContent = `🪓 Gather (+${tileDef.gatherable.amount} ${tileDef.gatherable.resource})`;
-          gatherBtn.addEventListener("click", () => {
-            this.sim.gatherTile(cell.col, cell.row);
-            this.openInspector(cell);
-          });
-          this.el.inspectorActions.appendChild(gatherBtn);
-        }
+        const gatherBtn = document.createElement("button");
+        gatherBtn.className = "ctrl-btn";
+        gatherBtn.textContent = isTree ? "🪓 Gather Wood" : "🪓 Gather Stone";
+        gatherBtn.addEventListener("click", () => {
+          this.sim.gatherAt(p.x, p.y);
+          this.el.inspector.classList.add("hidden");
+        });
+        this.el.inspectorActions.appendChild(gatherBtn);
       }
     }
 
@@ -2018,7 +1906,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     11. Game — Main Loop & Bootstrap
+     11. Game — Bootstrap & Main Loop
      ------------------------------------------------------------------------ */
   class Game {
     constructor() {
@@ -2042,7 +1930,7 @@
       if (saved) {
         try {
           if (this.state.deserialize(saved)) {
-            this.ui.showToast("Loaded saved Eco Valley!");
+            this.ui.showToast("Loaded your saved town!");
           }
         } catch {
           localStorage.removeItem(CONFIG.STORAGE_KEY);
