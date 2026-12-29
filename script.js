@@ -949,21 +949,50 @@
       }
     }
 
+    getTimePhase() {
+      const p = this.state.dayProgress;
+      if (p < 0.2) return "dawn";
+      if (p < 0.58) return "day";
+      if (p < 0.76) return "dusk";
+      return "night";
+    }
+
     updateVillagers(dt) {
       const roadNodes = [WorldGeometry.PLAZA, ...WorldGeometry.ROAD_PATHS.flat()];
+      const phase = this.getTimePhase();
+      const homes = this.state.buildings.filter((b) => b.id === "cottage" || b.id === "hall");
+      const workSites = this.state.buildings.filter((b) => b.id !== "cottage");
 
-      for (const v of this.state.villagers) {
+      for (let idx = 0; idx < this.state.villagers.length; idx++) {
+        const v = this.state.villagers[idx];
         v.phase += dt * 7;
+        v.schedule = phase === "night" ? "home" : phase === "dusk" ? "socialize" : phase === "dawn" ? "travel" : "work";
         const dx = v.targetX - v.x;
         const dy = v.targetY - v.y;
         const dist = Math.hypot(dx, dy);
 
-        if (dist < 8) {
+        if (dist < 10) {
           v.waitTimer -= dt;
           if (v.waitTimer <= 0) {
-            v.waitTimer = 0.9 + Math.random() * 2.2;
-            if (this.state.buildings.length > 0 && Math.random() < 0.45) {
-              const b = this.state.buildings[Math.floor(Math.random() * this.state.buildings.length)];
+            v.waitTimer = phase === "socialize" ? 2.4 + Math.random() * 2.0 : phase === "night" ? 3.5 : 1.0 + Math.random() * 2.2;
+
+            if (phase === "night" && homes.length > 0) {
+              // Return smoothly home to assigned cottage / hall
+              const home = homes[idx % homes.length];
+              v.targetX = home.x + (Math.random() - 0.5) * 18;
+              v.targetY = home.y + 18 + Math.random() * 10;
+            } else if (phase === "dusk") {
+              // Gather at Town Plaza & Flower Parks to socialize
+              v.targetX = WorldGeometry.PLAZA.x + (Math.random() - 0.5) * 86;
+              v.targetY = WorldGeometry.PLAZA.y + (Math.random() - 0.5) * 62;
+            } else if (phase === "dawn") {
+              // Morning stroll along curved roads toward town workplaces
+              const pt = roadNodes[Math.floor(Math.random() * roadNodes.length)];
+              v.targetX = pt.x + (Math.random() - 0.5) * 28;
+              v.targetY = pt.y + (Math.random() - 0.5) * 22;
+            } else if (workSites.length > 0 && Math.random() < 0.72) {
+              // Daytime activity visiting farms, recycling, gardens & halls
+              const b = workSites[Math.floor(Math.random() * workSites.length)];
               const r = CONFIG.BUILDINGS[b.id].radius + 14;
               const angle = Math.random() * Math.PI;
               v.targetX = b.x + Math.cos(angle) * r;
@@ -1241,23 +1270,33 @@
       const level = b.level || 1;
       let mult = 1.0 + (level - 1) * 0.35;
       const wDef = this.state.weather || CONFIG.WEATHER.sunshine;
+      const timePhase = this.getTimePhase();
       const nearRiver = WorldGeometry.isNearRiver(b.x, b.y, 95);
-      if (b.id === "farm") {
+
+      if (b.id === "farm" || b.id === "plantation" || b.id === "garden") {
         if (nearRiver) mult += 0.35;
         mult *= wDef.farmMult;
+        if (timePhase === "night") mult *= 0.35;
+        else if (timePhase === "dusk") mult *= 0.85;
         if (evEffect === "waterBoost") mult += 0.25;
+      } else if (b.id === "greenhouse") {
+        mult *= timePhase === "night" ? 0.75 : 1.05;
       } else if (b.id === "harvester" || b.id === "irrigation") {
         if (nearRiver) mult += 0.45;
         mult *= wDef.waterMult;
         if (evEffect === "waterBoost") mult += 0.25;
       } else if (b.id === "solar") {
+        // Solar Panels pause at night and peak during Sunlit Day
+        if (timePhase === "night") return 0;
+        if (timePhase === "dusk") mult *= 0.35;
+        else if (timePhase === "day") mult *= 1.15;
         mult *= wDef.solarMult;
         if (evEffect === "solarBoost") mult += 0.25;
       } else if (b.id === "wind") {
         mult *= wDef.windMult;
         if (evEffect === "windBoost") mult += 0.25;
       }
-      return Math.max(0.25, mult);
+      return Math.max(0.2, mult);
     }
 
     getUpgradeCost(b) {
@@ -1313,7 +1352,9 @@
         if (def.energyUse < 0) {
           energyNet += Math.abs(def.energyUse) * this.getBuildingMultiplier(b, evEffect);
         } else {
-          energyNet -= def.energyUse;
+          // Cozy evening & night lighting increases household energy demand slightly
+          const nightExtra = (this.getTimePhase() === "night" && (b.id === "cottage" || b.id === "hall")) ? 1 : 0;
+          energyNet -= (def.energyUse + nightExtra);
         }
         buildingEco += def.ecoImpact + (level - 1) * 2;
         const pDelta = def.pollutionDelta || 0;
@@ -2429,12 +2470,71 @@
       // 9. Particles & Floating Text
       this.drawFX(ctx);
 
+      // 9b. Warm golden building illumination & twinkling fireflies at Dusk / Night
+      const nightGlow = this.getNightGlowFactor();
+      if (nightGlow > 0.05) {
+        this.drawNightIllumination(ctx, nightGlow);
+      }
+
       ctx.restore();
 
-      // 10. Warm Golden Sunlight Wash
+      // 10. Warm Golden Sunlight / Changing Sky Lighting Wash
       if (this.state.settings?.sunlight !== false) {
         this.drawSunlightWash(ctx);
       }
+    }
+
+    getNightGlowFactor() {
+      const p = this.state.dayProgress;
+      if (p < 0.14) return (0.14 - p) / 0.14;
+      if (p >= 0.62 && p < 0.78) return (p - 0.62) / 0.16;
+      if (p >= 0.78) return 1.0;
+      return 0;
+    }
+
+    drawNightIllumination(ctx, glow) {
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+
+      // Warm lantern glow around Town Plaza
+      const px = WorldGeometry.PLAZA.x;
+      const py = WorldGeometry.PLAZA.y;
+      const pGrad = ctx.createRadialGradient(px, py, 6, px, py, 92);
+      pGrad.addColorStop(0, `rgba(255, 224, 130, ${(0.52 * glow).toFixed(3)})`);
+      pGrad.addColorStop(1, "rgba(255, 224, 130, 0)");
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.arc(px, py, 92, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Warm window & lantern halos around lit village buildings
+      const litIds = ["cottage", "hall", "greenhouse", "recycling", "wastehub", "biogas"];
+      for (const b of this.state.buildings) {
+        if (!litIds.includes(b.id)) continue;
+        const r = b.id === "hall" ? 76 : 58;
+        const g = ctx.createRadialGradient(b.x, b.y, 4, b.x, b.y, r);
+        const col = b.id === "biogas" ? "135, 232, 224" : "255, 218, 128";
+        g.addColorStop(0, `rgba(${col}, ${(0.48 * glow).toFixed(3)})`);
+        g.addColorStop(1, `rgba(${col}, 0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Gently drifting fireflies over riverbanks & wildflowers
+      ctx.globalCompositeOperation = "source-over";
+      for (let i = 0; i < 18; i++) {
+        const fx = 240 + ((i * 197 + Math.sin(this.time * 0.6 + i) * 60) % (CONFIG.WORLD_W - 480));
+        const fy = 360 + ((i * 131 + Math.cos(this.time * 0.7 + i * 2) * 50) % (CONFIG.WORLD_H - 600));
+        const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(this.time * 2.5 + i * 1.7));
+        ctx.fillStyle = `rgba(255, 240, 145, ${(twinkle * glow).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
     }
 
     drawRiver(ctx) {
@@ -2740,11 +2840,31 @@
       ctx.fillStyle = sunGrad;
       ctx.fillRect(0, 0, this.width, this.height);
 
-      // Gentle warm sunset glow
-      if (p > 0.65) {
-        const evening = Math.sin(((p - 0.65) / 0.35) * Math.PI) * 0.16;
-        ctx.fillStyle = `rgba(245, 176, 115, ${evening.toFixed(3)})`;
+      // Changing skies across Dawn -> Sunlit Day -> Golden Dusk -> Starlit Night
+      const nightGlow = this.getNightGlowFactor();
+      if (p < 0.2) {
+        const dawn = (1 - p / 0.2) * 0.14;
+        ctx.fillStyle = `rgba(250, 198, 152, ${dawn.toFixed(3)})`;
         ctx.fillRect(0, 0, this.width, this.height);
+      } else if (p > 0.56 && p <= 0.76) {
+        const evening = Math.sin(((p - 0.56) / 0.2) * Math.PI) * 0.2;
+        ctx.fillStyle = `rgba(245, 162, 98, ${evening.toFixed(3)})`;
+        ctx.fillRect(0, 0, this.width, this.height);
+      }
+      if (nightGlow > 0.02) {
+        ctx.fillStyle = `rgba(22, 34, 62, ${(nightGlow * 0.44).toFixed(3)})`;
+        ctx.fillRect(0, 0, this.width, this.height);
+
+        // Soft twinkling stars in upper sky edges
+        for (let i = 0; i < 24; i++) {
+          const sx = ((i * 173) % Math.max(100, this.width));
+          const sy = ((i * 89) % Math.max(80, Math.floor(this.height * 0.45)));
+          const tw = 0.25 + 0.55 * Math.abs(Math.sin(this.time * 1.8 + i));
+          ctx.fillStyle = `rgba(255, 250, 224, ${(tw * nightGlow * 0.7).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, (i % 3 === 0 ? 1.8 : 1.2), 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       // Soft drifting pollution haze when pollution climbs above 25%
@@ -3335,9 +3455,10 @@
 
     getTimePhaseLabel() {
       const p = this.state.dayProgress;
-      if (p < 0.3) return "Sunny Morning";
-      if (p < 0.65) return "Warm Afternoon";
-      return "Golden Evening";
+      if (p < 0.2) return "🌅 Rosy Dawn";
+      if (p < 0.58) return "☀️ Sunlit Day";
+      if (p < 0.76) return "🌇 Golden Dusk";
+      return "🌙 Starlit Night";
     }
 
     openInspector(hit) {
