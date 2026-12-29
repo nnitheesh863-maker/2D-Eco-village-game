@@ -626,6 +626,8 @@
       this.biodiversity = 90;
       this.deforestation = 0;
       this.overbuilding = 0;
+      this.activeChallenges = [];
+      this.resolvedChallengeIds = new Set();
       this.villageWaste = 8;
       this.wasteCapacity = 16;
       this.ecoScore = 94;
@@ -1381,8 +1383,15 @@
       }
 
       const treeCount = this.state.props.filter((p) => p.type === "tree").length;
+      let replantedTrees = 0;
+      for (const b of this.state.buildings) {
+        const lvl = b.level || 1;
+        if (b.id === "nursery") replantedTrees += 6 * lvl;
+        else if (b.id === "plantation") replantedTrees += 3 * lvl;
+      }
+      const effectiveTrees = treeCount + replantedTrees;
       const baseTrees = Math.max(20, this.state.initialTreeCount || treeCount || 40);
-      const treesRemoved = Math.max(0, baseTrees - treeCount);
+      const treesRemoved = Math.max(0, baseTrees - effectiveTrees);
       const deforestationPct = Math.min(100, Math.round((treesRemoved / baseTrees) * 100));
 
       // Excessive construction penalty when built-up footprint outpaces greenery
@@ -1437,6 +1446,75 @@
       const penalty = this.state.pollution * 0.42 + overbuilding * 0.35 + resourceStress;
       const eventBonus = evEffect === "ecoBoost" ? 5 : 0;
       this.state.ecoScore = Math.max(0, Math.min(100, Math.round(baseEco - penalty + eventBonus)));
+
+      this.evaluateChallenges();
+    }
+
+    evaluateChallenges() {
+      const s = this.state;
+      const waterFlow = s.flows?.water ?? 0;
+      const prevIds = new Set((s.activeChallenges || []).map((c) => c.id));
+      const next = [];
+
+      const specs = [
+        {
+          id: "pollution",
+          title: "🌫️ Air Pollution Crisis",
+          active: s.pollution >= 40 || (prevIds.has("pollution") && s.pollution > 25),
+          consequence: "Slows crops & reduces Env. Health",
+          fix: "Build/Upgrade Recycling, Compost or Parks",
+          progress: Math.max(0, Math.min(100, Math.round(((60 - s.pollution) / 35) * 100)))
+        },
+        {
+          id: "water",
+          title: "💧 Water Shortage",
+          active: s.resources.water < 15 || waterFlow < -0.15 || (prevIds.has("water") && s.resources.water < 30),
+          consequence: "Crops dry out & stresses villagers",
+          fix: "Build/Upgrade Rain Tower or Irrigation Mill",
+          progress: Math.max(0, Math.min(100, Math.round((s.resources.water / 30) * 100)))
+        },
+        {
+          id: "waste",
+          title: "🗑️ Excessive Waste",
+          active: s.villageWaste > s.wasteCapacity,
+          consequence: "Piles up pollution & lowers Health",
+          fix: "Add Recycling Center, Biogas or clear cottages",
+          progress: Math.max(0, Math.min(100, Math.round((s.wasteCapacity / Math.max(1, s.villageWaste)) * 100)))
+        },
+        {
+          id: "deforestation",
+          title: "🪓 Deforestation",
+          active: s.deforestation >= 25 || (prevIds.has("deforestation") && s.deforestation > 12),
+          consequence: "Carbon rises & wildlife retreats",
+          fix: "Build/Upgrade Tree Groves or Plantations",
+          progress: Math.max(0, Math.min(100, Math.round(((45 - s.deforestation) / 33) * 100)))
+        },
+        {
+          id: "biodiversity",
+          title: "🦋 Declining Biodiversity",
+          active: s.biodiversity < 65 || (prevIds.has("biodiversity") && s.biodiversity < 75),
+          consequence: "Weaker pollination & lower Env. Health",
+          fix: "Build Honey Apiaries, Flower Parks or Groves",
+          progress: Math.max(0, Math.min(100, Math.round(((s.biodiversity - 35) / 40) * 100)))
+        }
+      ];
+
+      for (const spec of specs) {
+        if (spec.active) {
+          next.push(spec);
+          if (!prevIds.has(spec.id)) {
+            s.addLog(`🚨 New Challenge: ${spec.title} — ${spec.fix}`);
+          }
+        } else if (prevIds.has(spec.id)) {
+          // Reward player for resolving an environmental challenge!
+          s.resources.wood += 8;
+          s.resources.materials += 8;
+          s.addLog(`✅ Resolved ${spec.title}! (+8🪵 +8🪨 Harmony Bonus)`);
+          this.bus.emit("toast", { message: `Recovered from ${spec.title}! (+8🪵 +8🪨)` });
+        }
+      }
+
+      s.activeChallenges = next;
     }
 
     canPlaceBuilding(x, y, buildingId, ignoreUid = null, skipCost = false) {
@@ -3183,6 +3261,8 @@
         dashEnergyRate: document.getElementById("dash-energy-rate"),
         dashMatRate: document.getElementById("dash-mat-rate"),
         dashWarnings: document.getElementById("dash-warnings"),
+        challengesCount: document.getElementById("challenges-count"),
+        challengesList: document.getElementById("dash-challenges-list"),
         palette: document.getElementById("build-palette"),
         inspector: document.getElementById("inspector-panel"),
         inspectorTitle: document.getElementById("inspector-title"),
@@ -3441,6 +3521,31 @@
         this.el.dashStatus.className = `dash-status ${warnings.length >= 2 ? "danger" : "warn"}`;
         this.el.dashWarnings.innerHTML = warnings.map((w) => `<div class="warning-item">${w}</div>`).join("");
       }
+
+      this.renderChallenges();
+    }
+
+    renderChallenges() {
+      if (!this.el.challengesList || !this.el.challengesCount) return;
+      const list = this.state.activeChallenges || [];
+      this.el.challengesCount.textContent = `${list.length} Active`;
+      if (list.length === 0) {
+        this.el.challengesList.innerHTML = `<div class="warning-ok">🌱 No active crises — keep growing sustainably!</div>`;
+        return;
+      }
+      this.el.challengesList.innerHTML = list.map((c) => `
+        <div class="challenge-card">
+          <div class="challenge-title">
+            <span>${c.title}</span>
+            <span>${c.progress}%</span>
+          </div>
+          <div class="challenge-conseq">Impact: ${c.consequence}</div>
+          <div class="challenge-fix">Fix: ${c.fix}</div>
+          <div class="recovery-track">
+            <div class="recovery-fill" style="width: ${c.progress}%"></div>
+          </div>
+        </div>
+      `).join("");
     }
 
     refreshToolButtons() {

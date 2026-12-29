@@ -698,6 +698,84 @@ body {
   animation: pulseWarn 1.8s ease-in-out infinite;
 }
 
+.dash-challenges-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1.5px dashed rgba(145, 118, 92, 0.22);
+  padding-top: 8px;
+}
+
+.challenges-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.challenges-count {
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: #468a54;
+  background: rgba(186, 236, 186, 0.45);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.challenges-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.challenge-card {
+  background: rgba(255, 244, 232, 0.9);
+  border: 1.5px solid rgba(240, 138, 126, 0.55);
+  border-radius: 10px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.challenge-title {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #9e3d33;
+  display: flex;
+  justify-content: space-between;
+}
+
+.challenge-conseq {
+  font-size: 0.67rem;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.challenge-fix {
+  font-size: 0.67rem;
+  font-weight: 700;
+  color: #3a7a47;
+}
+
+.recovery-track {
+  width: 100%;
+  height: 7px;
+  background: rgba(145, 118, 92, 0.16);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.recovery-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f7c95c, #6dc97d);
+  transition: width 0.4s ease;
+}
+
 @keyframes pulseWarn {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.015); }
