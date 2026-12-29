@@ -806,3 +806,93 @@ body {
     display: none;
   }
 }
+
+/* ==========================================================================
+   ON-SCREEN TOUCH / POINTER CONTROLS
+   ========================================================================== */
+.touch-controls {
+  position: fixed;
+  left: 18px;
+  right: 18px;
+  bottom: 94px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 12;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.joystick-base {
+  pointer-events: auto;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: rgba(255, 250, 238, 0.72);
+  border: 2.5px solid rgba(145, 118, 92, 0.32);
+  box-shadow: 0 8px 22px rgba(48, 74, 42, 0.2);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.joystick-knob {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #74cc82, #5eb9d4);
+  border: 2.5px solid #fffaf0;
+  box-shadow: 0 4px 10px rgba(56, 74, 48, 0.28);
+  transition: transform 0.08s ease-out;
+  pointer-events: none;
+}
+
+.interact-btn {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 82px;
+  height: 82px;
+  padding: 8px 12px;
+  border-radius: 50%;
+  background: rgba(255, 250, 238, 0.88);
+  border: 2.5px solid rgba(145, 118, 92, 0.32);
+  box-shadow: 0 8px 22px rgba(48, 74, 42, 0.22);
+  color: var(--text-primary);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.interact-btn:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-green);
+  background: #f1faeb;
+}
+
+.interact-btn:active {
+  transform: scale(0.94);
+}
+
+.interact-btn.context-active {
+  border-color: var(--accent-green);
+  background: linear-gradient(135deg, rgba(155, 224, 181, 0.9), rgba(250, 224, 132, 0.85));
+}
+
+.interact-icon {
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.interact-label {
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}

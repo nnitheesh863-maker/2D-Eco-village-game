@@ -454,6 +454,24 @@
         this.villagers.push(this.createVillager(sp.x, sp.y));
       }
 
+      // Adorable animated cartoon player explorer
+      this.player = {
+        x: 1200,
+        y: 775,
+        vx: 0,
+        vy: 0,
+        facing: 1,
+        walkPhase: 0,
+        idlePhase: 0,
+        joyX: 0,
+        joyY: 0,
+        moveTarget: null,
+        nearby: null,
+        reaction: null,
+        autoReactCooldown: 0,
+        speed: 148
+      };
+
       this.birds = this.createBirds(8);
       this.clouds = this.createClouds(7);
       this.particles = [];
@@ -617,6 +635,9 @@
     update(dt) {
       this.updateFX(dt);
       this.updateBirdsAndClouds(dt);
+      if (this.state.isPlaying) {
+        this.updatePlayer(dt);
+      }
       if (this.state.speed === 0) return;
 
       const simDt = dt * this.state.speed;
@@ -632,6 +653,178 @@
       if (this.tickAccumulator >= CONFIG.TICK_INTERVAL_SEC) {
         this.tickAccumulator -= CONFIG.TICK_INTERVAL_SEC;
         this.processEconomyTick();
+      }
+    }
+
+    updatePlayer(dt) {
+      const p = this.state.player;
+      p.idlePhase += dt * 3.2;
+      if (p.autoReactCooldown > 0) p.autoReactCooldown -= dt;
+      if (p.reaction) {
+        p.reaction.timer -= dt;
+        if (p.reaction.timer <= 0) p.reaction = null;
+      }
+
+      let moveX = p.joyX;
+      let moveY = p.joyY;
+
+      if (Math.hypot(moveX, moveY) > 0.08) {
+        p.moveTarget = null;
+      } else if (p.moveTarget) {
+        const dx = p.moveTarget.x - p.x;
+        const dy = p.moveTarget.y - p.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 10) {
+          p.moveTarget = null;
+          moveX = 0;
+          moveY = 0;
+        } else {
+          moveX = dx / dist;
+          moveY = dy / dist;
+        }
+      }
+
+      const mag = Math.hypot(moveX, moveY);
+      if (mag > 0.05) {
+        const nx = moveX / Math.max(1, mag);
+        const ny = moveY / Math.max(1, mag);
+        const targetVx = nx * p.speed * Math.min(1, mag);
+        const targetVy = ny * p.speed * Math.min(1, mag);
+        p.vx += (targetVx - p.vx) * Math.min(1, dt * 12);
+        p.vy += (targetVy - p.vy) * Math.min(1, dt * 12);
+        if (Math.abs(p.vx) > 6) p.facing = p.vx >= 0 ? 1 : -1;
+        p.walkPhase += dt * 11 * Math.min(1, mag);
+      } else {
+        p.vx *= Math.max(0, 1 - dt * 12);
+        p.vy *= Math.max(0, 1 - dt * 12);
+      }
+
+      let nextX = p.x + p.vx * dt;
+      let nextY = p.y + p.vy * dt;
+
+      // Natural sliding collision against buildings, trees, rocks & river (bridges passable)
+      for (const b of this.state.buildings) {
+        const minD = CONFIG.BUILDINGS[b.id].radius + 12;
+        const dx = nextX - b.x;
+        const dy = nextY - b.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 0 && d < minD) {
+          nextX = b.x + (dx / d) * minD;
+          nextY = b.y + (dy / d) * minD;
+        }
+      }
+
+      for (const prop of this.state.props) {
+        const minD = prop.radius + 8;
+        const dx = nextX - prop.x;
+        const dy = nextY - prop.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 0 && d < minD) {
+          nextX = prop.x + (dx / d) * minD;
+          nextY = prop.y + (dy / d) * minD;
+        }
+      }
+
+      if (!WorldGeometry.isOnBridge(nextX, nextY) && WorldGeometry.isNearRiver(nextX, nextY, 6)) {
+        const ry = WorldGeometry.riverY(nextX);
+        const safeOffset = WorldGeometry.RIVER_HALF_WIDTH + 6;
+        nextY = nextY < ry ? ry - safeOffset : ry + safeOffset;
+      }
+
+      p.x = Math.max(50, Math.min(CONFIG.WORLD_W - 50, nextX));
+      p.y = Math.max(50, Math.min(CONFIG.WORLD_H - 50, nextY));
+
+      // Smooth camera follow while player is moving
+      if (Math.hypot(p.vx, p.vy) > 12) {
+        this.state.camera.x += (p.x - this.state.camera.x) * Math.min(1, dt * 4.5);
+        this.state.camera.y += (p.y - this.state.camera.y) * Math.min(1, dt * 4.5);
+      }
+
+      this.detectNearbyInteraction();
+    }
+
+    detectNearbyInteraction() {
+      const p = this.state.player;
+      let best = null;
+      let bestDist = 72;
+
+      for (const v of this.state.villagers) {
+        const d = Math.hypot(v.x - p.x, v.y - p.y);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { kind: "npc", target: v, icon: "👋", label: "Wave" };
+        }
+      }
+
+      for (const b of this.state.buildings) {
+        const r = CONFIG.BUILDINGS[b.id].radius;
+        const d = Math.hypot(b.x - p.x, b.y - p.y) - r;
+        if (d < 44 && d < bestDist) {
+          bestDist = d;
+          const def = CONFIG.BUILDINGS[b.id];
+          best = { kind: "building", target: b, icon: def.icon, label: "Visit" };
+        }
+      }
+
+      for (const prop of this.state.props) {
+        const d = Math.hypot(prop.x - p.x, prop.y - p.y) - prop.radius;
+        if (d < 40 && d < bestDist) {
+          bestDist = d;
+          best = {
+            kind: "prop",
+            target: prop,
+            icon: prop.type === "tree" ? "🌳" : "🪨",
+            label: prop.type === "tree" ? "Gather" : "Collect"
+          };
+        }
+      }
+
+      if (!best && WorldGeometry.isNearRiver(p.x, p.y, 26)) {
+        best = { kind: "river", target: null, icon: "🌊", label: "Skip Stone" };
+      }
+
+      p.nearby = best;
+
+      // Natural ambient reaction to weather/events or passing NPCs
+      if (!p.reaction && p.autoReactCooldown <= 0) {
+        if (best?.kind === "npc") {
+          p.reaction = { icon: "💛", timer: 1.6 };
+          p.autoReactCooldown = 6;
+        } else if (this.state.activeEvent?.id === "birds") {
+          p.reaction = { icon: "🎵", timer: 2.0 };
+          p.autoReactCooldown = 9;
+        }
+      }
+
+      this.bus.emit("player:nearby", best);
+    }
+
+    triggerPlayerInteract() {
+      const p = this.state.player;
+      const near = p.nearby;
+      if (!near) {
+        p.reaction = { icon: "✨", timer: 1.3 };
+        this.state.spawnParticles(p.x, p.y - 10, CONFIG.PALETTE.pastelButter, 8);
+        return;
+      }
+
+      if (near.kind === "npc") {
+        p.reaction = { icon: "👋", timer: 1.8 };
+        near.target.waitTimer = 2.0;
+        this.state.spawnParticles(near.target.x, near.target.y - 12, CONFIG.PALETTE.pastelPink, 8);
+        this.state.addFloatingText(near.target.x, near.target.y - 24, "Hello! 💛", "#d96b62");
+      } else if (near.kind === "building") {
+        const def = CONFIG.BUILDINGS[near.target.id];
+        p.reaction = { icon: def.icon, timer: 1.8 };
+        this.state.spawnParticles(near.target.x, near.target.y - 10, CONFIG.PALETTE.pastelMint, 10);
+        this.state.addFloatingText(near.target.x, near.target.y - 34, `Visiting ${def.name}`, "#468a54");
+      } else if (near.kind === "prop") {
+        p.reaction = { icon: "🪓", timer: 1.2 };
+        this.gatherAt(near.target.x, near.target.y);
+      } else if (near.kind === "river") {
+        p.reaction = { icon: "💧", timer: 1.5 };
+        this.state.spawnParticles(p.x, WorldGeometry.riverY(p.x), CONFIG.PALETTE.riverRipple, 10);
+        this.state.addFloatingText(p.x, p.y - 24, "Splash! 🌊", "#3694ab");
       }
     }
 
@@ -1311,6 +1504,115 @@
       ctx.fillStyle = "#9c6d4c";
       this.drawRoundedRect(ctx, -6, 0, 12, 14, 5);
       ctx.fill();
+    },
+
+    drawPlayer(ctx, player, time, state) {
+      const isMoving = Math.hypot(player.vx, player.vy) > 10;
+      const bounce = isMoving ? Math.abs(Math.sin(player.walkPhase)) * 3.2 : Math.sin(player.idlePhase) * 0.9;
+      const footSwing = isMoving ? Math.sin(player.walkPhase) * 3.5 : 0;
+
+      ctx.save();
+      ctx.translate(player.x, player.y);
+
+      // Gentle oval shadow
+      ctx.fillStyle = CONFIG.PALETTE.shadow;
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 8.5, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Little swinging explorer boots
+      ctx.fillStyle = "#7a553a";
+      ctx.beginPath();
+      ctx.arc(-3.5, 5 + footSwing * 0.5, 2.6, 0, Math.PI * 2);
+      ctx.arc(3.5, 5 - footSwing * 0.5, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Plump pastel mint-teal tunic
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 1.8;
+      ctx.fillStyle = "#6fd4a4";
+      this.drawRoundedRect(ctx, -7, -6 - bounce, 14, 12, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cozy pastel coral scarf
+      ctx.fillStyle = CONFIG.PALETTE.pastelPink;
+      this.drawRoundedRect(ctx, -6, -7 - bounce, 12, 4, 2);
+      ctx.fill();
+
+      // Round expressive head
+      ctx.fillStyle = "#ffe3c6";
+      ctx.beginPath();
+      ctx.arc(0, -13 - bounce, 6.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Blinking cute eyes & rosy cheeks
+      const blink = Math.sin(time * 1.3) > 0.97;
+      const eyeOffset = player.facing * 1.6;
+      ctx.fillStyle = "#3f362c";
+      if (blink) {
+        ctx.fillRect(-3 + eyeOffset, -13.5 - bounce, 2, 1);
+        ctx.fillRect(1.5 + eyeOffset, -13.5 - bounce, 2, 1);
+      } else {
+        ctx.beginPath();
+        ctx.arc(-2.2 + eyeOffset, -13.2 - bounce, 1.1, 0, Math.PI * 2);
+        ctx.arc(2.4 + eyeOffset, -13.2 - bounce, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "rgba(245, 169, 169, 0.65)";
+      ctx.beginPath();
+      ctx.arc(-4 + eyeOffset, -11.2 - bounce, 1.5, 0, Math.PI * 2);
+      ctx.arc(4 + eyeOffset, -11.2 - bounce, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Adorable pastel buttercup cap + little leaf sprout
+      ctx.fillStyle = CONFIG.PALETTE.pastelButter;
+      ctx.beginPath();
+      ctx.arc(0, -16.5 - bounce, 6.2, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#68b86a";
+      ctx.beginPath();
+      ctx.ellipse(2, -23.5 - bounce, 3.2, 1.8, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cute pastel umbrella during Spring Shower!
+      if (state.activeEvent?.id === "rain") {
+        ctx.strokeStyle = "#8c5e3b";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(6, -8 - bounce);
+        ctx.lineTo(6, -27 - bounce);
+        ctx.stroke();
+
+        ctx.fillStyle = CONFIG.PALETTE.pastelSky;
+        ctx.strokeStyle = CONFIG.PALETTE.outline;
+        ctx.beginPath();
+        ctx.arc(6, -26 - bounce, 12, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Expressive floating reaction bubble
+      if (player.reaction) {
+        ctx.fillStyle = "rgba(255, 250, 240, 0.94)";
+        ctx.strokeStyle = CONFIG.PALETTE.outline;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, -34 - bounce, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = "12px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(player.reaction.icon, 0, -33.5 - bounce);
+      }
+
+      ctx.restore();
     }
   };
 
@@ -1384,11 +1686,12 @@
       // 5. Placement / Selection Ring (no square boxes!)
       this.drawInteractionRing(ctx);
 
-      // 6. Depth-sorted Trees, Rocks, Buildings & Tiny Villagers
+      // 6. Depth-sorted Trees, Rocks, Buildings, Tiny Villagers & Player Character
       const drawables = [];
       for (const p of this.state.props) drawables.push({ y: p.y, kind: "prop", data: p });
       for (const b of this.state.buildings) drawables.push({ y: b.y, kind: "building", data: b });
       for (const v of this.state.villagers) drawables.push({ y: v.y, kind: "villager", data: v });
+      if (this.state.player) drawables.push({ y: this.state.player.y, kind: "player", data: this.state.player });
       drawables.sort((a, b) => a.y - b.y);
 
       for (const item of drawables) {
@@ -1397,6 +1700,8 @@
           else CartoonArt.drawRock(ctx, item.data);
         } else if (item.kind === "building") {
           CartoonArt.drawBuilding(ctx, item.data, this.time);
+        } else if (item.kind === "player") {
+          CartoonArt.drawPlayer(ctx, item.data, this.time, this.state);
         } else {
           this.drawVillager(ctx, item.data);
         }
@@ -1667,6 +1972,78 @@
       this.lastMouse = { x: 0, y: 0 };
 
       this.bindEvents();
+      this.bindTouchControls();
+    }
+
+    bindTouchControls() {
+      const base = document.getElementById("joystick-base");
+      const knob = document.getElementById("joystick-knob");
+      const interactBtn = document.getElementById("btn-interact");
+      if (!base || !knob || !interactBtn) return;
+
+      let activePointer = null;
+      const maxDist = 28;
+
+      const updateStick = (clientX, clientY) => {
+        const rect = base.getBoundingClientRect();
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxDist) {
+          dx = (dx / dist) * maxDist;
+          dy = (dy / dist) * maxDist;
+        }
+        knob.style.transform = `translate(${dx}px, ${dy}px)`;
+        this.state.player.joyX = dx / maxDist;
+        this.state.player.joyY = dy / maxDist;
+      };
+
+      const resetStick = () => {
+        activePointer = null;
+        knob.style.transform = "translate(0px, 0px)";
+        this.state.player.joyX = 0;
+        this.state.player.joyY = 0;
+      };
+
+      base.addEventListener("pointerdown", (e) => {
+        if (!this.state.isPlaying) return;
+        e.preventDefault();
+        activePointer = e.pointerId;
+        base.setPointerCapture(e.pointerId);
+        updateStick(e.clientX, e.clientY);
+      });
+
+      base.addEventListener("pointermove", (e) => {
+        if (e.pointerId !== activePointer) return;
+        updateStick(e.clientX, e.clientY);
+      });
+
+      base.addEventListener("pointerup", (e) => {
+        if (e.pointerId === activePointer) resetStick();
+      });
+      base.addEventListener("pointercancel", resetStick);
+
+      interactBtn.addEventListener("click", () => {
+        if (!this.state.isPlaying) return;
+        this.sim.triggerPlayerInteract();
+      });
+
+      this.bus.on("player:nearby", (near) => {
+        const iconEl = document.getElementById("interact-icon");
+        const labelEl = document.getElementById("interact-label");
+        if (!iconEl || !labelEl) return;
+        if (near) {
+          iconEl.textContent = near.icon;
+          labelEl.textContent = near.label;
+          interactBtn.classList.add("context-active");
+        } else {
+          iconEl.textContent = "✨";
+          labelEl.textContent = "Explore";
+          interactBtn.classList.remove("context-active");
+        }
+      });
     }
 
     bindEvents() {
@@ -1771,7 +2148,12 @@
       if (tool === "select") {
         const hit = this.sim.findEntityAt(x, y);
         this.state.selectedEntity = hit;
-        if (hit) this.bus.emit("inspector:open", hit);
+        if (hit) {
+          this.bus.emit("inspector:open", hit);
+        } else {
+          // Tap-to-walk on open meadow/roads without needing keyboard controls
+          this.state.player.moveTarget = { x, y };
+        }
       } else if (tool === "gather") {
         this.sim.gatherAt(x, y);
       } else if (tool === "demolish") {
@@ -2047,7 +2429,8 @@
         hudPanels: [
           document.getElementById("top-hud"),
           document.getElementById("event-log-panel"),
-          document.getElementById("bottom-hud")
+          document.getElementById("bottom-hud"),
+          document.getElementById("touch-controls")
         ]
       };
 
