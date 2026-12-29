@@ -75,6 +75,8 @@
         popCap: 3,
         energyUse: 1,
         ecoImpact: 2,
+        pollutionDelta: 2,
+        consumes: {},
         produces: {}
       },
       farm: {
@@ -87,6 +89,8 @@
         popCap: 0,
         energyUse: 0,
         ecoImpact: 3,
+        pollutionDelta: 0,
+        consumes: { water: 0.6 },
         produces: { food: 3 }
       },
       garden: {
@@ -94,12 +98,14 @@
         name: "Flower Park",
         icon: "🌸",
         radius: 36,
-        desc: "A cheerful pastel blossom circle with a birdbath. Boosts Eco Harmony.",
+        desc: "A cheerful pastel blossom circle with a birdbath. Absorbs pollution & boosts Eco Health.",
         cost: { wood: 10, materials: 8 },
         popCap: 0,
         energyUse: 0,
         ecoImpact: 7,
-        produces: { food: 1 }
+        pollutionDelta: -3,
+        consumes: { water: 0.4 },
+        produces: { food: 0.6 }
       },
       harvester: {
         id: "harvester",
@@ -111,7 +117,9 @@
         popCap: 0,
         energyUse: 1,
         ecoImpact: 2,
-        produces: { water: 3 }
+        pollutionDelta: -1,
+        consumes: {},
+        produces: { water: 3.2 }
       },
       solar: {
         id: "solar",
@@ -123,6 +131,8 @@
         popCap: 0,
         energyUse: -4,
         ecoImpact: 3,
+        pollutionDelta: -2,
+        consumes: {},
         produces: {}
       },
       wind: {
@@ -135,6 +145,8 @@
         popCap: 0,
         energyUse: -6,
         ecoImpact: 4,
+        pollutionDelta: -3,
+        consumes: {},
         produces: {}
       },
       nursery: {
@@ -142,11 +154,13 @@
         name: "Tree Grove",
         icon: "🌲",
         radius: 36,
-        desc: "Adorable sapling nursery that restores Eco Harmony & yields Wood.",
+        desc: "Adorable sapling nursery that cleans air & yields Wood.",
         cost: { wood: 10, materials: 6 },
         popCap: 0,
         energyUse: 0,
         ecoImpact: 6,
+        pollutionDelta: -4,
+        consumes: { water: 0.3 },
         produces: { wood: 2 }
       },
       compost: {
@@ -154,11 +168,13 @@
         name: "Eco Compost",
         icon: "♻️",
         radius: 30,
-        desc: "Tidy rounded recycling bins turning leaves into Materials & Eco Health.",
+        desc: "Tidy rounded recycling bins reducing pollution & producing Materials.",
         cost: { wood: 12, materials: 8 },
         popCap: 0,
         energyUse: 1,
         ecoImpact: 5,
+        pollutionDelta: -6,
+        consumes: {},
         produces: { materials: 2 }
       },
       hall: {
@@ -171,6 +187,8 @@
         popCap: 2,
         energyUse: 2,
         ecoImpact: 9,
+        pollutionDelta: -3,
+        consumes: {},
         produces: { food: 1, water: 1 }
       }
     },
@@ -430,7 +448,9 @@
       this.population = 5; // 3 original tiny villagers + 2 more = 5 tiny people strolling!
       this.popCap = 11;
       this.netEnergy = 0;
+      this.pollution = 8;
       this.ecoScore = 94;
+      this.flows = { wood: 0, materials: 0, food: 0, water: 0 };
       this.day = 1;
       this.dayProgress = 0.16;
       this.speed = 1;
@@ -786,22 +806,29 @@
     }
 
     processEconomyTick() {
-      const gain = { wood: 0, materials: 0, food: 0, water: 0 };
+      const net = { wood: 0, materials: 0, food: 0, water: 0 };
       const evEffect = this.state.activeEvent?.effect || null;
 
       for (const b of this.state.buildings) {
         const def = CONFIG.BUILDINGS[b.id];
         const mult = this.getBuildingMultiplier(b, evEffect);
         for (const [res, amt] of Object.entries(def.produces)) {
-          gain[res] = (gain[res] || 0) + amt * 0.2 * mult;
+          net[res] = (net[res] || 0) + amt * 0.2 * mult;
+        }
+        for (const [res, amt] of Object.entries(def.consumes || {})) {
+          net[res] = (net[res] || 0) - amt * 0.2;
         }
       }
 
       const popUse = this.state.population * 0.06;
-      this.state.resources.wood += gain.wood;
-      this.state.resources.materials += gain.materials;
-      this.state.resources.food = Math.max(0, this.state.resources.food + gain.food - popUse);
-      this.state.resources.water = Math.max(0, this.state.resources.water + gain.water - popUse);
+      net.food -= popUse;
+      net.water -= popUse;
+
+      this.state.flows = net;
+      this.state.resources.wood = Math.max(0, this.state.resources.wood + net.wood);
+      this.state.resources.materials = Math.max(0, this.state.resources.materials + net.materials);
+      this.state.resources.food = Math.max(0, this.state.resources.food + net.food);
+      this.state.resources.water = Math.max(0, this.state.resources.water + net.water);
 
       this.recalculateStats();
       this.bus.emit("ui:refresh");
@@ -860,9 +887,10 @@
     }
 
     recalculateStats() {
-      let popCap = 3; // Base town plaza capacity for initial 3 villagers
+      let popCap = 3; // Base town plaza capacity for initial villagers
       let energyNet = 0;
       let buildingEco = 0;
+      let pollutionScore = 12 + this.state.population * 1.4;
       const evEffect = this.state.activeEvent?.effect || null;
 
       for (const b of this.state.buildings) {
@@ -875,16 +903,25 @@
           energyNet -= def.energyUse;
         }
         buildingEco += def.ecoImpact + (level - 1) * 2;
+        const pDelta = def.pollutionDelta || 0;
+        pollutionScore += pDelta < 0 ? pDelta * (1 + (level - 1) * 0.3) : pDelta;
       }
 
       const treeCount = this.state.props.filter((p) => p.type === "tree").length;
       this.state.popCap = popCap;
       this.state.netEnergy = Math.round(energyNet);
 
-      const baseEco = 58 + Math.min(22, treeCount * 0.45) + Math.min(30, buildingEco * 0.85);
-      const energyPenalty = this.state.netEnergy < 0 ? Math.abs(this.state.netEnergy) * 3 : 0;
+      // Energy deficit increases pollution; trees & eco buildings lower it
+      if (this.state.netEnergy < 0) {
+        pollutionScore += Math.abs(this.state.netEnergy) * 4;
+      }
+      pollutionScore -= Math.min(18, treeCount * 0.22);
+      this.state.pollution = Math.max(0, Math.min(100, Math.round(pollutionScore)));
+
+      const baseEco = 64 + Math.min(20, treeCount * 0.35) + Math.min(28, buildingEco * 0.8);
+      const pollutionPenalty = this.state.pollution * 0.45;
       const eventBonus = evEffect === "ecoBoost" ? 6 : 0;
-      this.state.ecoScore = Math.max(0, Math.min(100, Math.round(baseEco - energyPenalty + eventBonus)));
+      this.state.ecoScore = Math.max(0, Math.min(100, Math.round(baseEco - pollutionPenalty + eventBonus)));
     }
 
     canPlaceBuilding(x, y, buildingId) {
@@ -1951,9 +1988,22 @@
         water: document.getElementById("res-water"),
         energy: document.getElementById("res-energy"),
         pop: document.getElementById("res-pop"),
+        pollution: document.getElementById("res-pollution"),
+        pollutionPill: document.querySelector(".pollution-pill"),
         eco: document.getElementById("res-eco"),
         day: document.getElementById("day-counter"),
         phase: document.getElementById("time-phase"),
+        dashboard: document.getElementById("eco-dashboard"),
+        dashStatus: document.getElementById("dash-status-pill"),
+        dashHealthVal: document.getElementById("dash-health-val"),
+        dashHealthBar: document.getElementById("dash-health-bar"),
+        dashPollutionVal: document.getElementById("dash-pollution-val"),
+        dashPollutionBar: document.getElementById("dash-pollution-bar"),
+        dashWaterRate: document.getElementById("dash-water-rate"),
+        dashFoodRate: document.getElementById("dash-food-rate"),
+        dashEnergyRate: document.getElementById("dash-energy-rate"),
+        dashMatRate: document.getElementById("dash-mat-rate"),
+        dashWarnings: document.getElementById("dash-warnings"),
         palette: document.getElementById("build-palette"),
         inspector: document.getElementById("inspector-panel"),
         inspectorTitle: document.getElementById("inspector-title"),
@@ -2041,6 +2091,12 @@
       document.getElementById("btn-close-help").addEventListener("click", () => toggleHelp(false));
       document.getElementById("btn-start-playing").addEventListener("click", () => toggleHelp(false));
       document.getElementById("btn-open-menu").addEventListener("click", () => this.bus.emit("menu:open"));
+
+      const dashBtn = document.getElementById("btn-toggle-dashboard");
+      dashBtn.addEventListener("click", () => {
+        const isHidden = this.el.dashboard.classList.toggle("hidden");
+        dashBtn.classList.toggle("active", !isHidden);
+      });
     }
 
     bindBus() {
@@ -2068,9 +2124,13 @@
       this.el.water.textContent = Math.floor(r.water);
       this.el.energy.textContent = (this.state.netEnergy >= 0 ? "+" : "") + this.state.netEnergy;
       this.el.pop.textContent = `${this.state.population}/${this.state.popCap}`;
+      this.el.pollution.textContent = `${this.state.pollution}%`;
+      this.el.pollutionPill.classList.toggle("alert", this.state.pollution >= 40);
       this.el.eco.textContent = `${this.state.ecoScore}%`;
       this.el.day.textContent = `Day ${this.state.day}`;
       this.el.phase.textContent = this.getTimePhaseLabel();
+
+      this.refreshDashboard();
 
       let tierName = CONFIG.TIERS[0].name;
       for (const t of CONFIG.TIERS) {
@@ -2092,6 +2152,59 @@
       }
 
       this.refreshToolButtons();
+    }
+
+    refreshDashboard() {
+      const health = this.state.ecoScore;
+      const poll = this.state.pollution;
+      const flows = this.state.flows || { wood: 0, materials: 0, food: 0, water: 0 };
+
+      this.el.dashHealthVal.textContent = `${health}%`;
+      this.el.dashHealthBar.style.width = `${health}%`;
+      this.el.dashPollutionVal.textContent = `${poll}%`;
+      this.el.dashPollutionBar.style.width = `${poll}%`;
+
+      const setRate = (el, val, suffix = "/s") => {
+        const sign = val >= 0 ? "+" : "";
+        el.textContent = `${sign}${val.toFixed(1)}${suffix}`;
+        el.classList.toggle("positive", val >= 0);
+        el.classList.toggle("negative", val < 0);
+      };
+
+      setRate(this.el.dashWaterRate, flows.water);
+      setRate(this.el.dashFoodRate, flows.food);
+      this.el.dashEnergyRate.textContent = `${this.state.netEnergy >= 0 ? "+" : ""}${this.state.netEnergy} ⚡`;
+      this.el.dashEnergyRate.classList.toggle("positive", this.state.netEnergy >= 0);
+      this.el.dashEnergyRate.classList.toggle("negative", this.state.netEnergy < 0);
+      setRate(this.el.dashMatRate, flows.wood + flows.materials);
+
+      // Clear ecosystem warnings
+      const warnings = [];
+      if (this.state.resources.water < 15 || flows.water < -0.1) {
+        warnings.push("⚠️ Water low — build a Rain Tower!");
+      }
+      if (this.state.resources.food < 15 || flows.food < -0.1) {
+        warnings.push("⚠️ Food supply dipping — add an Organic Farm!");
+      }
+      if (this.state.netEnergy < 0) {
+        warnings.push("⚠️ Energy deficit — build Solar Panels or Windmill!");
+      }
+      if (poll >= 40) {
+        warnings.push("⚠️ Pollution rising — build Eco Compost or Flower Park!");
+      }
+      if (health < 65) {
+        warnings.push("⚠️ Env. Health low — plant Tree Groves or upgrade!");
+      }
+
+      if (warnings.length === 0) {
+        this.el.dashStatus.textContent = "Thriving";
+        this.el.dashStatus.className = "dash-status good";
+        this.el.dashWarnings.innerHTML = `<div class="warning-ok">✅ All village ecosystems are balanced!</div>`;
+      } else {
+        this.el.dashStatus.textContent = warnings.length >= 2 ? "Critical" : "Attention";
+        this.el.dashStatus.className = `dash-status ${warnings.length >= 2 ? "danger" : "warn"}`;
+        this.el.dashWarnings.innerHTML = warnings.map((w) => `<div class="warning-item">${w}</div>`).join("");
+      }
     }
 
     refreshToolButtons() {
@@ -2246,6 +2359,7 @@
         sunlight: document.getElementById("set-sunlight"),
         hudPanels: [
           document.getElementById("top-hud"),
+          document.getElementById("eco-dashboard"),
           document.getElementById("event-log-panel"),
           document.getElementById("bottom-hud")
         ]

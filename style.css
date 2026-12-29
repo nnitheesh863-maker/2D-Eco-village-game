@@ -490,10 +490,166 @@ body {
   border-color: var(--accent-coral);
 }
 
-/* ---------- Inspector Panel (Left) ---------- */
-#inspector-panel {
-  top: 88px;
+/* ---------- Ecosystem Management Dashboard (Left) ---------- */
+#eco-dashboard {
+  top: 86px;
   left: 14px;
+  width: 268px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dash-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.dash-status {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.dash-status.good {
+  background: #dff5db;
+  color: #367d46;
+  border: 1.5px solid #9bd99f;
+}
+
+.dash-status.warn {
+  background: #fdeaa8;
+  color: #8f6218;
+  border: 1.5px solid #e8c45a;
+}
+
+.dash-status.danger {
+  background: #fbd8d4;
+  color: #9e3d33;
+  border: 1.5px solid #f08a7e;
+  animation: pulseWarn 1.5s ease-in-out infinite;
+}
+
+.dash-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meter-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.meter-label-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.meter-track {
+  width: 100%;
+  height: 10px;
+  background: rgba(145, 118, 92, 0.16);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s ease;
+}
+
+.health-fill {
+  background: linear-gradient(90deg, #6dc97d, #5eb9d4);
+}
+
+.pollution-fill {
+  background: linear-gradient(90deg, #f7c95c, #f08a7e);
+}
+
+.dash-flows {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.flow-card {
+  background: var(--pill-bg);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+}
+
+.flow-name {
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.flow-rate {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-rate.positive {
+  color: #3d8c4d;
+}
+
+.flow-rate.negative {
+  color: #c24b40;
+}
+
+.dash-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.warning-ok {
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(186, 236, 186, 0.42);
+  color: #3a7a47;
+}
+
+.warning-item {
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(240, 138, 126, 0.24);
+  border: 1.5px solid rgba(240, 138, 126, 0.55);
+  color: #9e3d33;
+  animation: pulseWarn 1.8s ease-in-out infinite;
+}
+
+@keyframes pulseWarn {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.015); }
+}
+
+.pollution-pill.alert {
+  background: rgba(240, 138, 126, 0.35);
+  border-color: var(--accent-coral);
+  animation: pulseWarn 1.6s ease-in-out infinite;
+}
+
+/* ---------- Inspector Panel (Right, below Journal) ---------- */
+#inspector-panel {
+  top: 308px;
+  right: 14px;
   width: 266px;
   padding: 14px;
 }

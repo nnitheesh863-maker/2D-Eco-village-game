@@ -140,9 +140,14 @@
           <span class="res-label">Pop</span>
           <strong id="res-pop">0/0</strong>
         </div>
-        <div class="res-pill eco-pill" title="Eco Harmony">
+        <div class="res-pill pollution-pill" title="Village Pollution Level">
+          <span class="res-icon">🌫️</span>
+          <span class="res-label">Pollution</span>
+          <strong id="res-pollution">0%</strong>
+        </div>
+        <div class="res-pill eco-pill" title="Environmental Health">
           <span class="res-icon">🌿</span>
-          <span class="res-label">Eco</span>
+          <span class="res-label">Env Health</span>
           <strong id="res-eco">100%</strong>
         </div>
       </div>
@@ -159,10 +164,63 @@
         </div>
         <button id="btn-save" class="ctrl-btn" title="Save Town">💾</button>
         <button id="btn-reset" class="ctrl-btn danger" title="New Town">🔄</button>
+        <button id="btn-toggle-dashboard" class="ctrl-btn active" title="Ecosystem Dashboard">📊</button>
         <button id="btn-open-menu" class="ctrl-btn" title="Main Menu">🏠</button>
         <button id="btn-help" class="ctrl-btn" title="Guide">❓</button>
       </div>
     </header>
+
+    <!-- Ecosystem Management Dashboard (Left) -->
+    <aside id="eco-dashboard" class="hud-panel hud-hidden" aria-label="Ecosystem Management Dashboard">
+      <div class="dash-header">
+        <span>📊 Ecosystem Dashboard</span>
+        <span id="dash-status-pill" class="dash-status good">Balanced</span>
+      </div>
+
+      <div class="dash-meters">
+        <div class="meter-block">
+          <div class="meter-label-row">
+            <span>🌿 Env. Health</span>
+            <strong id="dash-health-val">94%</strong>
+          </div>
+          <div class="meter-track">
+            <div id="dash-health-bar" class="meter-fill health-fill" style="width: 94%"></div>
+          </div>
+        </div>
+        <div class="meter-block">
+          <div class="meter-label-row">
+            <span>🌫️ Pollution</span>
+            <strong id="dash-pollution-val">6%</strong>
+          </div>
+          <div class="meter-track">
+            <div id="dash-pollution-bar" class="meter-fill pollution-fill" style="width: 6%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dash-flows">
+        <div class="flow-card">
+          <span class="flow-name">💧 Water</span>
+          <strong id="dash-water-rate" class="flow-rate positive">+0.0/s</strong>
+        </div>
+        <div class="flow-card">
+          <span class="flow-name">🥐 Food</span>
+          <strong id="dash-food-rate" class="flow-rate positive">+0.0/s</strong>
+        </div>
+        <div class="flow-card">
+          <span class="flow-name">⚡ Energy</span>
+          <strong id="dash-energy-rate" class="flow-rate positive">+0</strong>
+        </div>
+        <div class="flow-card">
+          <span class="flow-name">🪵🪨 Mat.</span>
+          <strong id="dash-mat-rate" class="flow-rate positive">+0.0/s</strong>
+        </div>
+      </div>
+
+      <div id="dash-warnings" class="dash-warnings">
+        <div class="warning-ok">✅ All village ecosystems are thriving!</div>
+      </div>
+    </aside>
 
     <!-- Left Inspector -->
     <aside id="inspector-panel" class="hud-panel hidden" aria-label="Selection Inspector">
