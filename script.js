@@ -23,9 +23,9 @@
      1. CONFIG — Soft Pastel Cartoon Palette & Extendable Data
      ------------------------------------------------------------------------ */
   const CONFIG = {
-    STORAGE_KEY: "eco_village_cartoon_v3",
-    WORLD_W: 1800,
-    WORLD_H: 1200,
+    STORAGE_KEY: "eco_village_cartoon_v4",
+    WORLD_W: 2400,
+    WORLD_H: 1600,
     DAY_DURATION_SEC: 30,
     TICK_INTERVAL_SEC: 1.0,
 
@@ -212,38 +212,68 @@
      3. WorldGeometry — Continuous River, Curved Roads & Distance Checks
      ------------------------------------------------------------------------ */
   const WorldGeometry = {
-    PLAZA: { x: 900, y: 510, radius: 66 },
-    BRIDGE: { x: 900, y: 740 },
-    RIVER_HALF_WIDTH: 44,
+    PLAZA: { x: 1200, y: 740, radius: 74 },
+    BRIDGES: [
+      { x: 780 },
+      { x: 1380 }
+    ],
+    RIVER_HALF_WIDTH: 46,
 
-    // Smooth continuous sine-spline river across the entire world
+    // Smooth continuous sine-spline river across the large valley
     riverY(x) {
-      return 740 + Math.sin(x * 0.0042) * 85 + Math.cos(x * 0.009) * 28;
+      return 1030 + Math.sin(x * 0.0034) * 95 + Math.cos(x * 0.0075) * 32;
     },
 
-    // Smooth curved road waypoints for villagers & rendering
+    // Connected curved roads linking houses, farms, gardens, plaza & bridges
     ROAD_PATHS: [
-      // Main North-South curved road through Town Plaza & over the Bridge
+      // Central North-South curved avenue through Town Plaza & East Bridge
       [
-        { x: 900, y: 120 },
-        { x: 840, y: 310 },
-        { x: 900, y: 510 },
-        { x: 935, y: 635 },
-        { x: 900, y: 740 },
-        { x: 870, y: 920 },
-        { x: 940, y: 1120 }
+        { x: 1200, y: 180 },
+        { x: 1130, y: 440 },
+        { x: 1200, y: 740 },
+        { x: 1330, y: 890 },
+        { x: 1380, y: 1030 },
+        { x: 1340, y: 1260 },
+        { x: 1410, y: 1460 }
       ],
-      // East-West winding meadow lane
+      // East-West winding village lane through Plaza
       [
-        { x: 160, y: 470 },
-        { x: 460, y: 430 },
-        { x: 690, y: 525 },
-        { x: 900, y: 510 },
-        { x: 1150, y: 465 },
-        { x: 1420, y: 530 },
-        { x: 1660, y: 485 }
+        { x: 220, y: 690 },
+        { x: 560, y: 640 },
+        { x: 860, y: 760 },
+        { x: 1200, y: 740 },
+        { x: 1560, y: 685 },
+        { x: 1920, y: 760 },
+        { x: 2200, y: 700 }
+      ],
+      // West Farm & Riverbend loop crossing West Bridge
+      [
+        { x: 780, y: 695 },
+        { x: 740, y: 870 },
+        { x: 780, y: 1030 },
+        { x: 830, y: 1210 },
+        { x: 1080, y: 1290 },
+        { x: 1340, y: 1260 }
+      ],
+      // Northern Cottage Crescent
+      [
+        { x: 680, y: 675 },
+        { x: 760, y: 450 },
+        { x: 960, y: 380 },
+        { x: 1130, y: 440 },
+        { x: 1420, y: 410 },
+        { x: 1620, y: 540 },
+        { x: 1560, y: 685 }
       ]
     ],
+
+    isOnBridge(x, y) {
+      for (const br of this.BRIDGES) {
+        const by = this.riverY(br.x);
+        if (Math.abs(x - br.x) < 28 && Math.abs(y - by) < 58) return true;
+      }
+      return false;
+    },
 
     isNearRiver(x, y, margin = 36) {
       return Math.abs(y - this.riverY(x)) < this.RIVER_HALF_WIDTH + margin;
@@ -307,14 +337,14 @@
         });
       }
 
-      // Adorable rounded cartoon trees (clustered around edges & groves)
+      // Adorable rounded cartoon trees (natural groves across the large valley)
       let idCounter = 1;
-      for (let i = 0; i < 58; i++) {
-        const x = 70 + Math.random() * (CONFIG.WORLD_W - 140);
-        const y = 70 + Math.random() * (CONFIG.WORLD_H - 140);
-        if (WorldGeometry.isNearRiver(x, y, 36) || WorldGeometry.isNearRoad(x, y, 42)) continue;
-        if (Math.hypot(x - WorldGeometry.PLAZA.x, y - WorldGeometry.PLAZA.y) < 190) continue;
-        if (props.some((p) => Math.hypot(p.x - x, p.y - y) < 58)) continue;
+      for (let i = 0; i < 88; i++) {
+        const x = 80 + Math.random() * (CONFIG.WORLD_W - 160);
+        const y = 80 + Math.random() * (CONFIG.WORLD_H - 160);
+        if (WorldGeometry.isNearRiver(x, y, 42) || WorldGeometry.isNearRoad(x, y, 48)) continue;
+        if (Math.hypot(x - WorldGeometry.PLAZA.x, y - WorldGeometry.PLAZA.y) < 260) continue;
+        if (props.some((p) => Math.hypot(p.x - x, p.y - y) < 62)) continue;
 
         props.push({
           uid: `prop_${idCounter++}`,
@@ -322,19 +352,19 @@
           x,
           y,
           radius: 26,
-          scale: 0.85 + Math.random() * 0.4,
+          scale: 0.85 + Math.random() * 0.42,
           tint: Math.floor(Math.random() * 3),
           seed: Math.random() * 10
         });
       }
 
       // Smooth mossy cartoon rocks
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 24; i++) {
         const x = 90 + Math.random() * (CONFIG.WORLD_W - 180);
         const y = 90 + Math.random() * (CONFIG.WORLD_H - 180);
-        if (WorldGeometry.isNearRiver(x, y, 30) || WorldGeometry.isNearRoad(x, y, 40)) continue;
-        if (Math.hypot(x - WorldGeometry.PLAZA.x, y - WorldGeometry.PLAZA.y) < 180) continue;
-        if (props.some((p) => Math.hypot(p.x - x, p.y - y) < 54)) continue;
+        if (WorldGeometry.isNearRiver(x, y, 36) || WorldGeometry.isNearRoad(x, y, 44)) continue;
+        if (Math.hypot(x - WorldGeometry.PLAZA.x, y - WorldGeometry.PLAZA.y) < 240) continue;
+        if (props.some((p) => Math.hypot(p.x - x, p.y - y) < 58)) continue;
 
         props.push({
           uid: `prop_${idCounter++}`,
@@ -365,14 +395,42 @@
       this.props = generated.props;
       this.flowers = generated.flowers;
       this.meadowPatches = generated.meadowPatches;
-      this.buildings = [];
-      this.nextBuildingId = 1;
+
+      // Pre-connected starter village: houses, farms, gardens & clean energy along curved roads
+      const starterLayout = [
+        { id: "hall", x: 1200, y: 605 },
+        { id: "garden", x: 1335, y: 645 },
+        { id: "cottage", x: 1035, y: 515 },
+        { id: "cottage", x: 880, y: 465 },
+        { id: "cottage", x: 1475, y: 500 },
+        { id: "farm", x: 645, y: 830 },
+        { id: "farm", x: 965, y: 1185 },
+        { id: "harvester", x: 1255, y: 925 },
+        { id: "solar", x: 1580, y: 380 },
+        { id: "wind", x: 1695, y: 420 },
+        { id: "nursery", x: 645, y: 540 }
+      ];
+
+      this.buildings = starterLayout.map((item, i) => ({
+        uid: `bld_${i + 1}`,
+        id: item.id,
+        x: item.x,
+        y: item.y,
+        builtDay: 1,
+        phase: Math.random() * Math.PI * 2
+      }));
+      this.nextBuildingId = this.buildings.length + 1;
+
+      // Clear any natural props overlapping starter buildings
+      this.props = this.props.filter((p) =>
+        !this.buildings.some((b) => Math.hypot(b.x - p.x, b.y - p.y) < CONFIG.BUILDINGS[b.id].radius + p.radius + 14)
+      );
 
       this.resources = { ...CONFIG.INITIAL_RESOURCES };
-      this.population = 3; // Start with 3 tiny villagers strolling the town!
-      this.popCap = 3;
+      this.population = 5; // 3 original tiny villagers + 2 more = 5 tiny people strolling!
+      this.popCap = 11;
       this.netEnergy = 0;
-      this.ecoScore = 92;
+      this.ecoScore = 94;
       this.day = 1;
       this.dayProgress = 0.16;
       this.speed = 1;
@@ -385,25 +443,29 @@
       this.hoveredEntity = null;
 
       this.villagers = [];
-      for (let i = 0; i < 3; i++) {
-        this.villagers.push(this.createVillager(
-          WorldGeometry.PLAZA.x + (Math.random() - 0.5) * 70,
-          WorldGeometry.PLAZA.y + (Math.random() - 0.5) * 50
-        ));
+      const spawnPoints = [
+        { x: 1200, y: 740 },
+        { x: 1120, y: 720 },
+        { x: 1020, y: 560 },
+        { x: 1350, y: 890 },
+        { x: 840, y: 750 }
+      ];
+      for (const sp of spawnPoints) {
+        this.villagers.push(this.createVillager(sp.x, sp.y));
       }
 
-      this.birds = this.createBirds(6);
-      this.clouds = this.createClouds(5);
+      this.birds = this.createBirds(8);
+      this.clouds = this.createClouds(7);
       this.particles = [];
       this.floatingTexts = [];
       this.logs = [
-        { day: 1, text: "Welcome! 3 villagers are strolling the plaza. Build cottages, farms & parks!" }
+        { day: 1, text: "Welcome! 5 tiny villagers are strolling your connected cartoon village." }
       ];
 
       this.camera = {
         x: WorldGeometry.PLAZA.x,
-        y: WorldGeometry.PLAZA.y + 70,
-        zoom: 1.0
+        y: WorldGeometry.PLAZA.y + 40,
+        zoom: 0.92
       };
 
       if (emit) {
@@ -608,7 +670,6 @@
     }
 
     updateVillagers(dt) {
-      // Road & building targets so villagers walk naturally along town paths
       const roadNodes = [WorldGeometry.PLAZA, ...WorldGeometry.ROAD_PATHS.flat()];
 
       for (const v of this.state.villagers) {
@@ -617,23 +678,73 @@
         const dy = v.targetY - v.y;
         const dist = Math.hypot(dx, dy);
 
-        if (dist < 6) {
+        if (dist < 8) {
           v.waitTimer -= dt;
           if (v.waitTimer <= 0) {
-            v.waitTimer = 1.0 + Math.random() * 2.5;
-            if (this.state.buildings.length > 0 && Math.random() < 0.42) {
+            v.waitTimer = 0.9 + Math.random() * 2.2;
+            if (this.state.buildings.length > 0 && Math.random() < 0.45) {
               const b = this.state.buildings[Math.floor(Math.random() * this.state.buildings.length)];
-              v.targetX = b.x + (Math.random() - 0.5) * 35;
-              v.targetY = b.y + 28 + Math.random() * 14;
+              const r = CONFIG.BUILDINGS[b.id].radius + 14;
+              const angle = Math.random() * Math.PI;
+              v.targetX = b.x + Math.cos(angle) * r;
+              v.targetY = b.y + Math.sin(angle) * (r * 0.75);
             } else {
               const pt = roadNodes[Math.floor(Math.random() * roadNodes.length)];
-              v.targetX = pt.x + (Math.random() - 0.5) * 36;
-              v.targetY = pt.y + (Math.random() - 0.5) * 28;
+              v.targetX = pt.x + (Math.random() - 0.5) * 32;
+              v.targetY = pt.y + (Math.random() - 0.5) * 24;
             }
           }
         } else {
-          v.x += (dx / dist) * v.speed * dt;
-          v.y += (dy / dist) * v.speed * dt;
+          let vx = (dx / dist) * v.speed;
+          let vy = (dy / dist) * v.speed;
+
+          // Smooth collision avoidance against buildings, trees, rocks & other villagers
+          for (const b of this.state.buildings) {
+            const minD = CONFIG.BUILDINGS[b.id].radius + 10;
+            const bx = v.x - b.x;
+            const by = v.y - b.y;
+            const bd = Math.hypot(bx, by);
+            if (bd > 0 && bd < minD) {
+              const push = ((minD - bd) / minD) * 90;
+              vx += (bx / bd) * push;
+              vy += (by / bd) * push;
+            }
+          }
+
+          for (const p of this.state.props) {
+            const minD = p.radius + 6;
+            const px = v.x - p.x;
+            const py = v.y - p.y;
+            const pd = Math.hypot(px, py);
+            if (pd > 0 && pd < minD) {
+              const push = ((minD - pd) / minD) * 80;
+              vx += (px / pd) * push;
+              vy += (py / pd) * push;
+            }
+          }
+
+          for (const other of this.state.villagers) {
+            if (other === v) continue;
+            const ox = v.x - other.x;
+            const oy = v.y - other.y;
+            const od = Math.hypot(ox, oy);
+            if (od > 0 && od < 18) {
+              const push = ((18 - od) / 18) * 55;
+              vx += (ox / od) * push;
+              vy += (oy / od) * push;
+            }
+          }
+
+          // Keep villagers out of deep river water unless crossing a wooden bridge
+          const nextX = v.x + vx * dt;
+          const nextY = v.y + vy * dt;
+          if (!WorldGeometry.isOnBridge(nextX, nextY) && WorldGeometry.isNearRiver(nextX, nextY, 4)) {
+            const ry = WorldGeometry.riverY(nextX);
+            vy += (nextY < ry ? -1 : 1) * 95;
+          }
+
+          v.x = Math.max(40, Math.min(CONFIG.WORLD_W - 40, v.x + vx * dt));
+          v.y = Math.max(40, Math.min(CONFIG.WORLD_H - 40, v.y + vy * dt));
         }
       }
     }
@@ -1400,23 +1511,25 @@
       ctx.arc(x + 2, y - 6, 3.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Arched Wooden Bridge over the River
-      const bx = WorldGeometry.BRIDGE.x;
-      const by = WorldGeometry.riverY(bx);
-      ctx.fillStyle = "#b58259";
-      ctx.strokeStyle = CONFIG.PALETTE.outline;
-      ctx.lineWidth = 2;
-      CartoonArt.drawRoundedRect(ctx, bx - 22, by - 48, 44, 96, 8);
-      ctx.fill();
-      ctx.stroke();
-
-      // Bridge planks & railings
-      ctx.strokeStyle = "#8c5e3b";
-      for (let py = by - 36; py <= by + 36; py += 12) {
-        ctx.beginPath();
-        ctx.moveTo(bx - 18, py);
-        ctx.lineTo(bx + 18, py);
+      // Arched Wooden Bridges over the River
+      for (const br of WorldGeometry.BRIDGES) {
+        const bx = br.x;
+        const by = WorldGeometry.riverY(bx);
+        ctx.fillStyle = "#b58259";
+        ctx.strokeStyle = CONFIG.PALETTE.outline;
+        ctx.lineWidth = 2;
+        CartoonArt.drawRoundedRect(ctx, bx - 22, by - 48, 44, 96, 8);
+        ctx.fill();
         ctx.stroke();
+
+        // Bridge planks & railings
+        ctx.strokeStyle = "#8c5e3b";
+        for (let py = by - 36; py <= by + 36; py += 12) {
+          ctx.beginPath();
+          ctx.moveTo(bx - 18, py);
+          ctx.lineTo(bx + 18, py);
+          ctx.stroke();
+        }
       }
     }
 
@@ -1644,8 +1757,8 @@
 
     centerCamera() {
       this.state.camera.x = WorldGeometry.PLAZA.x;
-      this.state.camera.y = WorldGeometry.PLAZA.y + 70;
-      this.state.camera.zoom = 1.0;
+      this.state.camera.y = WorldGeometry.PLAZA.y + 40;
+      this.state.camera.zoom = 0.92;
     }
 
     clampCamera() {
