@@ -84,7 +84,8 @@
         name: "Organic Farm",
         icon: "🌾",
         radius: 40,
-        desc: "Curved garden beds with plump veggies & golden wheat. Thrives near the river.",
+        isAgri: true,
+        desc: "Curved garden beds with plump veggies & golden wheat. Yield depends on soil, water & weather.",
         cost: { wood: 14, materials: 4 },
         popCap: 0,
         energyUse: 0,
@@ -93,19 +94,79 @@
         consumes: { water: 0.6 },
         produces: { food: 3 }
       },
+      plantation: {
+        id: "plantation",
+        name: "Fruit Plantation",
+        icon: "🍎",
+        radius: 42,
+        isAgri: true,
+        desc: "Sunny orchard of pastel apple & citrus trees. High food yield, loves rich soil & clean air.",
+        cost: { wood: 20, materials: 10 },
+        popCap: 0,
+        energyUse: 0,
+        ecoImpact: 6,
+        pollutionDelta: -4,
+        consumes: { water: 0.8 },
+        produces: { food: 4.5 }
+      },
       garden: {
         id: "garden",
         name: "Flower Park",
         icon: "🌸",
         radius: 36,
-        desc: "A cheerful pastel blossom circle with a birdbath. Absorbs pollution & boosts Eco Health.",
+        isAgri: true,
+        desc: "A cheerful pastel blossom circle with a birdbath. Boosts nearby crop pollination & Eco Health.",
         cost: { wood: 10, materials: 8 },
         popCap: 0,
         energyUse: 0,
         ecoImpact: 7,
         pollutionDelta: -3,
         consumes: { water: 0.4 },
-        produces: { food: 0.6 }
+        produces: { food: 0.8 }
+      },
+      greenhouse: {
+        id: "greenhouse",
+        name: "Eco Greenhouse",
+        icon: "🪴",
+        radius: 38,
+        isAgri: true,
+        desc: "Glass-domed botanical house that shields crops from harsh weather & grows food year-round.",
+        cost: { wood: 16, materials: 20 },
+        popCap: 0,
+        energyUse: 1,
+        ecoImpact: 5,
+        pollutionDelta: -2,
+        consumes: { water: 0.5 },
+        produces: { food: 4.2 }
+      },
+      apiary: {
+        id: "apiary",
+        name: "Honey Apiary",
+        icon: "🐝",
+        radius: 30,
+        isAgri: true,
+        desc: "Pastel beehives with buzzing pollinators. Produces honey & boosts nearby farms/orchards +25%.",
+        cost: { wood: 12, materials: 6 },
+        popCap: 0,
+        energyUse: 0,
+        ecoImpact: 6,
+        pollutionDelta: -2,
+        consumes: {},
+        produces: { food: 1.8 }
+      },
+      irrigation: {
+        id: "irrigation",
+        name: "Irrigation Mill",
+        icon: "🚿",
+        radius: 30,
+        desc: "Water-wheel pump keeping nearby farms, plantations & gardens hydrated (+30% water bonus).",
+        cost: { wood: 14, materials: 12 },
+        popCap: 0,
+        energyUse: 1,
+        ecoImpact: 3,
+        pollutionDelta: -1,
+        consumes: {},
+        produces: { water: 2.2 }
       },
       harvester: {
         id: "harvester",
@@ -297,6 +358,14 @@
       return Math.abs(y - this.riverY(x)) < this.RIVER_HALF_WIDTH + margin;
     },
 
+    // Smooth organic soil quality across the meadow valley (0.60 - 1.30)
+    getBaseSoilQuality(x, y) {
+      const riverDist = Math.abs(y - this.riverY(x));
+      const riverBonus = Math.max(0, 1 - riverDist / 280) * 0.32;
+      const wave = (Math.sin(x * 0.0055) * Math.cos(y * 0.006) + 1) * 0.1;
+      return Math.min(1.25, Math.max(0.65, 0.78 + riverBonus + wave));
+    },
+
     distToSegment(px, py, ax, ay, bx, by) {
       const dx = bx - ax;
       const dy = by - ay;
@@ -414,7 +483,7 @@
       this.flowers = generated.flowers;
       this.meadowPatches = generated.meadowPatches;
 
-      // Pre-connected starter village: houses, farms, gardens & clean energy along curved roads
+      // Pre-connected starter village: houses, farms, plantation, apiary & clean energy along curved roads
       const starterLayout = [
         { id: "hall", x: 1200, y: 605 },
         { id: "garden", x: 1335, y: 645 },
@@ -423,6 +492,9 @@
         { id: "cottage", x: 1475, y: 500 },
         { id: "farm", x: 645, y: 830 },
         { id: "farm", x: 965, y: 1185 },
+        { id: "plantation", x: 525, y: 745 },
+        { id: "apiary", x: 750, y: 1190 },
+        { id: "greenhouse", x: 1095, y: 1165 },
         { id: "harvester", x: 1255, y: 925 },
         { id: "solar", x: 1580, y: 380 },
         { id: "wind", x: 1695, y: 420 },
@@ -435,6 +507,8 @@
         x: item.x,
         y: item.y,
         builtDay: 1,
+        level: 1,
+        growth: Math.random() * 0.6 + 0.25,
         phase: Math.random() * Math.PI * 2
       }));
       this.nextBuildingId = this.buildings.length + 1;
@@ -474,6 +548,13 @@
         this.villagers.push(this.createVillager(sp.x, sp.y));
       }
 
+      // Independent animated NPC farmers working across agricultural areas
+      this.farmers = [
+        this.createFarmer(645, 862, "#f09c8d"),
+        this.createFarmer(965, 1218, "#6cb57c"),
+        this.createFarmer(545, 782, "#7faed1")
+      ];
+
       this.birds = this.createBirds(8);
       this.clouds = this.createClouds(7);
       this.particles = [];
@@ -511,6 +592,22 @@
         hat: hats[idx],
         speed: 38 + Math.random() * 16,
         phase: Math.random() * Math.PI * 2
+      };
+    }
+
+    createFarmer(x, y, overalls = "#6cb57c") {
+      return {
+        x,
+        y,
+        targetX: x,
+        targetY: y,
+        targetUid: null,
+        state: "walk", // walk | water | tend | harvest
+        actionTimer: 0,
+        overalls,
+        speed: 44 + Math.random() * 10,
+        phase: Math.random() * Math.PI * 2,
+        facing: 1
       };
     }
 
@@ -644,6 +741,7 @@
 
       const simDt = dt * this.state.speed;
       this.updateVillagers(simDt);
+      this.updateFarmers(simDt);
 
       this.state.dayProgress += simDt / CONFIG.DAY_DURATION_SEC;
       if (this.state.dayProgress >= 1) {
@@ -805,13 +903,133 @@
       this.bus.emit("ui:refresh");
     }
 
+    updateFarmers(dt) {
+      const agriBuildings = this.state.buildings.filter(
+        (b) => CONFIG.BUILDINGS[b.id]?.isAgri || b.id === "nursery"
+      );
+      if (agriBuildings.length === 0) return;
+
+      for (const f of this.state.farmers || []) {
+        f.phase += dt * (f.state === "walk" ? 8 : 5.2);
+
+        if (f.state !== "walk") {
+          f.actionTimer -= dt;
+          if (f.actionTimer <= 0) {
+            // Pick next agricultural plot to tend
+            const next = agriBuildings[Math.floor(Math.random() * agriBuildings.length)];
+            const def = CONFIG.BUILDINGS[next.id];
+            const ang = Math.random() * Math.PI * 1.15 - 0.1;
+            f.targetUid = next.uid;
+            f.targetX = next.x + Math.cos(ang) * (def.radius * 0.78);
+            f.targetY = next.y + Math.sin(ang) * (def.radius * 0.55) + 10;
+            f.state = "walk";
+          }
+          continue;
+        }
+
+        const dx = f.targetX - f.x;
+        const dy = f.targetY - f.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist < 8) {
+          // Begin working task based on crop growth
+          const targetB = agriBuildings.find((b) => b.uid === f.targetUid) || agriBuildings[0];
+          if (targetB && (targetB.growth || 0) >= 0.85) {
+            f.state = "harvest";
+            f.actionTimer = 3.2;
+            targetB.growth = 0.22;
+            this.state.spawnParticles(targetB.x, targetB.y - 6, CONFIG.PALETTE.pastelButter, 7);
+          } else {
+            f.state = Math.random() < 0.52 ? "water" : "tend";
+            f.actionTimer = 3.4;
+          }
+          if (targetB) f.facing = targetB.x >= f.x ? 1 : -1;
+        } else {
+          let vx = (dx / dist) * f.speed;
+          let vy = (dy / dist) * f.speed;
+          if (Math.abs(vx) > 4) f.facing = vx >= 0 ? 1 : -1;
+
+          // Keep farmers smoothly out of deep river unless crossing a bridge
+          const nx = f.x + vx * dt;
+          const ny = f.y + vy * dt;
+          if (!WorldGeometry.isOnBridge(nx, ny) && WorldGeometry.isNearRiver(nx, ny, 4)) {
+            const ry = WorldGeometry.riverY(nx);
+            vy += (ny < ry ? -1 : 1) * 95;
+          }
+
+          f.x = Math.max(45, Math.min(CONFIG.WORLD_W - 45, f.x + vx * dt));
+          f.y = Math.max(45, Math.min(CONFIG.WORLD_H - 45, f.y + vy * dt));
+        }
+      }
+    }
+
+    getCropConditions(b) {
+      const evEffect = this.state.activeEvent?.effect || null;
+      const isGreenhouse = b.id === "greenhouse";
+
+      // 1. Soil Quality: base river/meadow fertility + nearby Compost Hub / Tree Grove
+      let soil = WorldGeometry.getBaseSoilQuality(b.x, b.y);
+      for (const other of this.state.buildings) {
+        if (other === b) continue;
+        const d = Math.hypot(other.x - b.x, other.y - b.y);
+        if (other.id === "compost" && d < 220) soil += 0.22;
+        if (other.id === "nursery" && d < 200) soil += 0.1;
+      }
+      if (isGreenhouse) soil = Math.max(1.05, soil);
+      soil = Math.min(1.5, Math.max(0.55, soil));
+
+      // 2. Water Availability: global reserve + river proximity + Rain Tower / Irrigation Mill
+      let water = this.state.resources.water >= 12 ? 1.0 : Math.max(0.45, this.state.resources.water / 12);
+      if (WorldGeometry.isNearRiver(b.x, b.y, 120)) water += 0.2;
+      for (const other of this.state.buildings) {
+        const d = Math.hypot(other.x - b.x, other.y - b.y);
+        if (other.id === "irrigation" && d < 240) water += 0.3;
+        else if (other.id === "harvester" && d < 190) water += 0.15;
+      }
+      if (evEffect === "waterBoost") water += 0.25;
+      water = Math.min(1.45, Math.max(0.45, water));
+
+      // 3. Weather Factor
+      let weather = 1.0;
+      if (evEffect === "solarBoost") weather = isGreenhouse ? 1.35 : 1.2;
+      else if (evEffect === "waterBoost") weather = isGreenhouse ? 1.15 : 1.3;
+      else if (evEffect === "windBoost") weather = isGreenhouse ? 1.05 : 0.92;
+      else if (evEffect === "ecoBoost") weather = 1.2;
+
+      // 4. Environmental Conditions: Eco Health, Pollution & nearby Pollinators
+      let env = 0.72 + (this.state.ecoScore / 100) * 0.4 - (this.state.pollution / 100) * 0.32;
+      let pollinated = false;
+      for (const other of this.state.buildings) {
+        if (other === b) continue;
+        const d = Math.hypot(other.x - b.x, other.y - b.y);
+        if ((other.id === "apiary" || other.id === "garden") && d < 220) {
+          env += other.id === "apiary" ? 0.25 : 0.12;
+          pollinated = true;
+        }
+      }
+      env = Math.min(1.45, Math.max(0.55, env));
+
+      const level = b.level || 1;
+      const levelMult = 1.0 + (level - 1) * 0.35;
+      const total = Math.max(0.35, soil * water * weather * env * levelMult);
+
+      return { soil, water, weather, env, pollinated, total };
+    }
+
     processEconomyTick() {
       const net = { wood: 0, materials: 0, food: 0, water: 0 };
       const evEffect = this.state.activeEvent?.effect || null;
 
       for (const b of this.state.buildings) {
         const def = CONFIG.BUILDINGS[b.id];
-        const mult = this.getBuildingMultiplier(b, evEffect);
+        let mult = this.getBuildingMultiplier(b, evEffect);
+
+        if (def.isAgri) {
+          const cond = this.getCropConditions(b);
+          mult = cond.total;
+          b.growth = Math.min(1, (b.growth || 0.3) + 0.045 * Math.min(1.5, cond.total));
+        }
+
         for (const [res, amt] of Object.entries(def.produces)) {
           net[res] = (net[res] || 0) + amt * 0.2 * mult;
         }
@@ -968,6 +1186,8 @@
         x,
         y,
         builtDay: this.state.day,
+        level: 1,
+        growth: 0.25,
         phase: Math.random() * Math.PI * 2
       });
 
@@ -1152,8 +1372,12 @@
 
       switch (b.id) {
         case "cottage": this.drawCottage(ctx, time, b.phase); break;
-        case "farm": this.drawFarm(ctx); break;
+        case "farm": this.drawFarm(ctx, b.growth); break;
+        case "plantation": this.drawPlantation(ctx, time, b.growth); break;
         case "garden": this.drawGarden(ctx, time); break;
+        case "greenhouse": this.drawGreenhouse(ctx, time); break;
+        case "apiary": this.drawApiary(ctx, time, b.phase); break;
+        case "irrigation": this.drawIrrigation(ctx, time); break;
         case "harvester": this.drawHarvester(ctx, time); break;
         case "solar": this.drawSolar(ctx); break;
         case "wind": this.drawWind(ctx, time, b.phase); break;
@@ -1223,7 +1447,7 @@
       ctx.fill();
     },
 
-    drawFarm(ctx) {
+    drawFarm(ctx, growth = 0.65) {
       ctx.strokeStyle = CONFIG.PALETTE.outline;
       ctx.lineWidth = 2;
 
@@ -1233,12 +1457,13 @@
       ctx.fill();
       ctx.stroke();
 
-      // Plump green crops & golden wheat
+      // Crops visually grow & ripen based on live growth (0..1)
+      const g = Math.max(0.25, Math.min(1, growth));
       for (let row = -6; row <= 6; row += 6) {
         for (let cx = -20; cx <= 20; cx += 10) {
-          ctx.fillStyle = row === 0 ? "#fae084" : "#76c96b";
+          ctx.fillStyle = g > 0.8 && row === 0 ? "#fae084" : g > 0.55 ? "#76c96b" : "#a3de7e";
           ctx.beginPath();
-          ctx.arc(cx, row, 4, 0, Math.PI * 2);
+          ctx.arc(cx, row, 2.2 + g * 2.2, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1248,6 +1473,251 @@
       this.drawRoundedRect(ctx, -26, -24, 18, 14, 4);
       ctx.fill();
       ctx.stroke();
+    },
+
+    drawPlantation(ctx, time, growth = 0.7) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      // Soft lush orchard meadow bed
+      ctx.fillStyle = "#95d477";
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 34, 21, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 3 adorable fruit trees with swaying canopies & pastel apples/oranges
+      const orchardTrees = [
+        { x: -16, y: -4, fruit: "#f08a7e" },
+        { x: 16, y: -3, fruit: "#f7c95c" },
+        { x: 0, y: 8, fruit: "#f08a7e" }
+      ];
+      for (const t of orchardTrees) {
+        const sway = Math.sin(time * 1.5 + t.x) * 1.5;
+        ctx.fillStyle = "#9e7251";
+        this.drawRoundedRect(ctx, t.x - 3, t.y - 4, 6, 10, 3);
+        ctx.fill();
+        ctx.fillStyle = "#62b568";
+        ctx.beginPath();
+        ctx.arc(t.x + sway, t.y - 10, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Visible ripening fruits
+        if (growth > 0.35) {
+          ctx.fillStyle = t.fruit;
+          ctx.beginPath();
+          ctx.arc(t.x - 4 + sway, t.y - 12, 2.3, 0, Math.PI * 2);
+          ctx.arc(t.x + 4 + sway, t.y - 9, 2.2, 0, Math.PI * 2);
+          if (growth > 0.7) {
+            ctx.arc(t.x + sway, t.y - 15, 2.1, 0, Math.PI * 2);
+          }
+          ctx.fill();
+        }
+      }
+    },
+
+    drawGreenhouse(ctx, time) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      // Cozy timber planter base
+      ctx.fillStyle = "#d9b894";
+      this.drawRoundedRect(ctx, -26, -4, 52, 18, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner lush plants visible through glass
+      ctx.fillStyle = "#70c472";
+      ctx.beginPath();
+      ctx.arc(-11, -2, 7, Math.PI, 0);
+      ctx.arc(0, -4, 8, Math.PI, 0);
+      ctx.arc(11, -2, 7, Math.PI, 0);
+      ctx.fill();
+
+      // Rounded sky-glass dome
+      ctx.fillStyle = "rgba(182, 236, 245, 0.7)";
+      ctx.beginPath();
+      ctx.moveTo(-26, -2);
+      ctx.quadraticCurveTo(0, -34, 26, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Cute wooden ribs & sunlit shimmer
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-10, -2);
+      ctx.quadraticCurveTo(-5, -18, 0, -21);
+      ctx.stroke();
+
+      const glint = 0.4 + 0.3 * Math.sin(time * 2.2);
+      ctx.fillStyle = `rgba(255, 255, 255, ${glint.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(-9, -15, 4, 2, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+    },
+
+    drawApiary(ctx, time, phase) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      // Flower patch base
+      ctx.fillStyle = "#98d47b";
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 24, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Two adorable pastel golden beehives
+      for (const hx of [-9, 9]) {
+        ctx.fillStyle = "#fae084";
+        this.drawRoundedRect(ctx, hx - 7, -10, 14, 16, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#e8b44d";
+        ctx.fillRect(hx - 6, -4, 12, 2);
+        ctx.fillRect(hx - 6, 0, 12, 2);
+        ctx.fillStyle = "#6e4e37";
+        ctx.beginPath();
+        ctx.arc(hx, 3, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Tiny buzzing cartoon bees
+      for (let i = 0; i < 3; i++) {
+        const ang = time * 3.1 + phase + i * 2.1;
+        const bx = Math.cos(ang) * (14 + i * 4);
+        const by = -8 + Math.sin(ang * 1.4) * 9;
+        ctx.fillStyle = "#ffd95a";
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(bx - 1.5, by - 2, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+
+    drawIrrigation(ctx, time) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      // Stone base basin
+      ctx.fillStyle = "#6fd0de";
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 20, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Timber support posts
+      ctx.fillStyle = "#9e7251";
+      this.drawRoundedRect(ctx, -4, -14, 8, 20, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Smooth spinning water wheel
+      ctx.save();
+      ctx.translate(0, -10);
+      ctx.rotate(time * 2.6);
+      ctx.strokeStyle = "#8c5e3b";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(-11, 0);
+        ctx.lineTo(11, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Sparkling spray droplet
+      const spray = (time * 2) % 1;
+      ctx.fillStyle = "#d8f7fa";
+      ctx.beginPath();
+      ctx.arc(-10 - spray * 10, -8 + spray * spray * 14, 2.2, 0, Math.PI * 2);
+      ctx.arc(10 + spray * 10, -8 + spray * spray * 14, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    },
+
+    drawFarmer(ctx, f, time) {
+      const isWalking = f.state === "walk";
+      const bob = isWalking ? Math.abs(Math.sin(f.phase)) * 2.6 : Math.sin(f.phase) * 1.1;
+
+      ctx.save();
+      ctx.translate(f.x, f.y);
+
+      // Gentle shadow
+      ctx.fillStyle = CONFIG.PALETTE.shadow;
+      ctx.beginPath();
+      ctx.ellipse(0, 6, 6.5, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Overalls body
+      ctx.fillStyle = f.overalls;
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, -bob, 5.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Head
+      ctx.fillStyle = "#ffe0c2";
+      ctx.beginPath();
+      ctx.arc(0, -7.5 - bob, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Wide adorable straw sunhat
+      ctx.fillStyle = "#f7dc88";
+      ctx.beginPath();
+      ctx.ellipse(0, -10.5 - bob, 7.5, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -11.5 - bob, 4, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+
+      // Animated work tool based on task
+      if (f.state === "water") {
+        // Sky-blue watering can + pouring droplets
+        const cx = f.facing * 8;
+        ctx.fillStyle = "#6ec6de";
+        this.drawRoundedRect(ctx, cx - 3, -4 - bob, 6, 5, 2);
+        ctx.fill();
+        ctx.stroke();
+
+        const drop = (time * 3.5) % 1;
+        ctx.fillStyle = "#b8f2eb";
+        ctx.beginPath();
+        ctx.arc(cx + f.facing * (4 + drop * 4), -2 + drop * 7, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (f.state === "harvest") {
+        // Golden harvest basket bouncing joyfully
+        ctx.fillStyle = "#d9b066";
+        ctx.beginPath();
+        ctx.arc(f.facing * 7, -2 - bob, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#fae084";
+        ctx.beginPath();
+        ctx.arc(f.facing * 7, -5 - bob, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (f.state === "tend") {
+        // Cute sprouting leaf icon above head
+        ctx.fillStyle = "#76c96b";
+        ctx.beginPath();
+        ctx.ellipse(0, -19 - bob, 3.5, 1.8, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
     },
 
     drawGarden(ctx, time) {
@@ -1474,11 +1944,12 @@
       // 5. Placement / Selection Ring (no square boxes!)
       this.drawInteractionRing(ctx);
 
-      // 6. Depth-sorted Trees, Rocks, Buildings & Tiny Villagers
+      // 6. Depth-sorted Trees, Rocks, Buildings, Tiny Villagers & Animated NPC Farmers
       const drawables = [];
       for (const p of this.state.props) drawables.push({ y: p.y, kind: "prop", data: p });
       for (const b of this.state.buildings) drawables.push({ y: b.y, kind: "building", data: b });
       for (const v of this.state.villagers) drawables.push({ y: v.y, kind: "villager", data: v });
+      for (const f of this.state.farmers || []) drawables.push({ y: f.y, kind: "farmer", data: f });
       drawables.sort((a, b) => a.y - b.y);
 
       for (const item of drawables) {
@@ -1487,6 +1958,8 @@
           else CartoonArt.drawRock(ctx, item.data);
         } else if (item.kind === "building") {
           CartoonArt.drawBuilding(ctx, item.data, this.time);
+        } else if (item.kind === "farmer") {
+          CartoonArt.drawFarmer(ctx, item.data, this.time);
         } else {
           this.drawVillager(ctx, item.data);
         }
@@ -2249,8 +2722,19 @@
 
         const prodEntries = Object.entries(bDef.produces);
         if (prodEntries.length > 0) {
-          const prodText = prodEntries.map(([r, v]) => `+${(v * (1 + (level - 1) * 0.35)).toFixed(1)} ${r}`).join(", ");
+          const mult = bDef.isAgri ? this.sim.getCropConditions(b).total : (1 + (level - 1) * 0.35);
+          const prodText = prodEntries.map(([r, v]) => `+${(v * mult).toFixed(1)} ${r}`).join(", ");
           this.addStatRow("Production", prodText);
+        }
+
+        if (bDef.isAgri) {
+          const cond = this.sim.getCropConditions(b);
+          const pct = (val) => `${Math.round(val * 100)}%`;
+          this.addStatRow("Soil Quality", pct(cond.soil));
+          this.addStatRow("Water Supply", pct(cond.water));
+          this.addStatRow("Weather", pct(cond.weather));
+          this.addStatRow("Env. & Pollination", `${pct(cond.env)}${cond.pollinated ? " 🐝" : ""}`);
+          this.addStatRow("Total Crop Yield", `${pct(cond.total)}`);
         }
 
         this.addStatRow("Eco Impact", `+${ecoGain} Harmony (Lv.${level}/3)`);
