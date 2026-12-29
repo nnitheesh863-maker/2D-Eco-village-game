@@ -454,24 +454,6 @@
         this.villagers.push(this.createVillager(sp.x, sp.y));
       }
 
-      // Adorable animated cartoon player explorer
-      this.player = {
-        x: 1200,
-        y: 775,
-        vx: 0,
-        vy: 0,
-        facing: 1,
-        walkPhase: 0,
-        idlePhase: 0,
-        joyX: 0,
-        joyY: 0,
-        moveTarget: null,
-        nearby: null,
-        reaction: null,
-        autoReactCooldown: 0,
-        speed: 148
-      };
-
       this.birds = this.createBirds(8);
       this.clouds = this.createClouds(7);
       this.particles = [];
@@ -483,7 +465,10 @@
       this.camera = {
         x: WorldGeometry.PLAZA.x,
         y: WorldGeometry.PLAZA.y + 40,
-        zoom: 0.92
+        zoom: 0.92,
+        targetX: WorldGeometry.PLAZA.x,
+        targetY: WorldGeometry.PLAZA.y + 40,
+        targetZoom: 0.92
       };
 
       if (emit) {
@@ -635,9 +620,6 @@
     update(dt) {
       this.updateFX(dt);
       this.updateBirdsAndClouds(dt);
-      if (this.state.isPlaying) {
-        this.updatePlayer(dt);
-      }
       if (this.state.speed === 0) return;
 
       const simDt = dt * this.state.speed;
@@ -653,178 +635,6 @@
       if (this.tickAccumulator >= CONFIG.TICK_INTERVAL_SEC) {
         this.tickAccumulator -= CONFIG.TICK_INTERVAL_SEC;
         this.processEconomyTick();
-      }
-    }
-
-    updatePlayer(dt) {
-      const p = this.state.player;
-      p.idlePhase += dt * 3.2;
-      if (p.autoReactCooldown > 0) p.autoReactCooldown -= dt;
-      if (p.reaction) {
-        p.reaction.timer -= dt;
-        if (p.reaction.timer <= 0) p.reaction = null;
-      }
-
-      let moveX = p.joyX;
-      let moveY = p.joyY;
-
-      if (Math.hypot(moveX, moveY) > 0.08) {
-        p.moveTarget = null;
-      } else if (p.moveTarget) {
-        const dx = p.moveTarget.x - p.x;
-        const dy = p.moveTarget.y - p.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist < 10) {
-          p.moveTarget = null;
-          moveX = 0;
-          moveY = 0;
-        } else {
-          moveX = dx / dist;
-          moveY = dy / dist;
-        }
-      }
-
-      const mag = Math.hypot(moveX, moveY);
-      if (mag > 0.05) {
-        const nx = moveX / Math.max(1, mag);
-        const ny = moveY / Math.max(1, mag);
-        const targetVx = nx * p.speed * Math.min(1, mag);
-        const targetVy = ny * p.speed * Math.min(1, mag);
-        p.vx += (targetVx - p.vx) * Math.min(1, dt * 12);
-        p.vy += (targetVy - p.vy) * Math.min(1, dt * 12);
-        if (Math.abs(p.vx) > 6) p.facing = p.vx >= 0 ? 1 : -1;
-        p.walkPhase += dt * 11 * Math.min(1, mag);
-      } else {
-        p.vx *= Math.max(0, 1 - dt * 12);
-        p.vy *= Math.max(0, 1 - dt * 12);
-      }
-
-      let nextX = p.x + p.vx * dt;
-      let nextY = p.y + p.vy * dt;
-
-      // Natural sliding collision against buildings, trees, rocks & river (bridges passable)
-      for (const b of this.state.buildings) {
-        const minD = CONFIG.BUILDINGS[b.id].radius + 12;
-        const dx = nextX - b.x;
-        const dy = nextY - b.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 0 && d < minD) {
-          nextX = b.x + (dx / d) * minD;
-          nextY = b.y + (dy / d) * minD;
-        }
-      }
-
-      for (const prop of this.state.props) {
-        const minD = prop.radius + 8;
-        const dx = nextX - prop.x;
-        const dy = nextY - prop.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 0 && d < minD) {
-          nextX = prop.x + (dx / d) * minD;
-          nextY = prop.y + (dy / d) * minD;
-        }
-      }
-
-      if (!WorldGeometry.isOnBridge(nextX, nextY) && WorldGeometry.isNearRiver(nextX, nextY, 6)) {
-        const ry = WorldGeometry.riverY(nextX);
-        const safeOffset = WorldGeometry.RIVER_HALF_WIDTH + 6;
-        nextY = nextY < ry ? ry - safeOffset : ry + safeOffset;
-      }
-
-      p.x = Math.max(50, Math.min(CONFIG.WORLD_W - 50, nextX));
-      p.y = Math.max(50, Math.min(CONFIG.WORLD_H - 50, nextY));
-
-      // Smooth camera follow while player is moving
-      if (Math.hypot(p.vx, p.vy) > 12) {
-        this.state.camera.x += (p.x - this.state.camera.x) * Math.min(1, dt * 4.5);
-        this.state.camera.y += (p.y - this.state.camera.y) * Math.min(1, dt * 4.5);
-      }
-
-      this.detectNearbyInteraction();
-    }
-
-    detectNearbyInteraction() {
-      const p = this.state.player;
-      let best = null;
-      let bestDist = 72;
-
-      for (const v of this.state.villagers) {
-        const d = Math.hypot(v.x - p.x, v.y - p.y);
-        if (d < bestDist) {
-          bestDist = d;
-          best = { kind: "npc", target: v, icon: "👋", label: "Wave" };
-        }
-      }
-
-      for (const b of this.state.buildings) {
-        const r = CONFIG.BUILDINGS[b.id].radius;
-        const d = Math.hypot(b.x - p.x, b.y - p.y) - r;
-        if (d < 44 && d < bestDist) {
-          bestDist = d;
-          const def = CONFIG.BUILDINGS[b.id];
-          best = { kind: "building", target: b, icon: def.icon, label: "Visit" };
-        }
-      }
-
-      for (const prop of this.state.props) {
-        const d = Math.hypot(prop.x - p.x, prop.y - p.y) - prop.radius;
-        if (d < 40 && d < bestDist) {
-          bestDist = d;
-          best = {
-            kind: "prop",
-            target: prop,
-            icon: prop.type === "tree" ? "🌳" : "🪨",
-            label: prop.type === "tree" ? "Gather" : "Collect"
-          };
-        }
-      }
-
-      if (!best && WorldGeometry.isNearRiver(p.x, p.y, 26)) {
-        best = { kind: "river", target: null, icon: "🌊", label: "Skip Stone" };
-      }
-
-      p.nearby = best;
-
-      // Natural ambient reaction to weather/events or passing NPCs
-      if (!p.reaction && p.autoReactCooldown <= 0) {
-        if (best?.kind === "npc") {
-          p.reaction = { icon: "💛", timer: 1.6 };
-          p.autoReactCooldown = 6;
-        } else if (this.state.activeEvent?.id === "birds") {
-          p.reaction = { icon: "🎵", timer: 2.0 };
-          p.autoReactCooldown = 9;
-        }
-      }
-
-      this.bus.emit("player:nearby", best);
-    }
-
-    triggerPlayerInteract() {
-      const p = this.state.player;
-      const near = p.nearby;
-      if (!near) {
-        p.reaction = { icon: "✨", timer: 1.3 };
-        this.state.spawnParticles(p.x, p.y - 10, CONFIG.PALETTE.pastelButter, 8);
-        return;
-      }
-
-      if (near.kind === "npc") {
-        p.reaction = { icon: "👋", timer: 1.8 };
-        near.target.waitTimer = 2.0;
-        this.state.spawnParticles(near.target.x, near.target.y - 12, CONFIG.PALETTE.pastelPink, 8);
-        this.state.addFloatingText(near.target.x, near.target.y - 24, "Hello! 💛", "#d96b62");
-      } else if (near.kind === "building") {
-        const def = CONFIG.BUILDINGS[near.target.id];
-        p.reaction = { icon: def.icon, timer: 1.8 };
-        this.state.spawnParticles(near.target.x, near.target.y - 10, CONFIG.PALETTE.pastelMint, 10);
-        this.state.addFloatingText(near.target.x, near.target.y - 34, `Visiting ${def.name}`, "#468a54");
-      } else if (near.kind === "prop") {
-        p.reaction = { icon: "🪓", timer: 1.2 };
-        this.gatherAt(near.target.x, near.target.y);
-      } else if (near.kind === "river") {
-        p.reaction = { icon: "💧", timer: 1.5 };
-        this.state.spawnParticles(p.x, WorldGeometry.riverY(p.x), CONFIG.PALETTE.riverRipple, 10);
-        this.state.addFloatingText(p.x, p.y - 24, "Splash! 🌊", "#3694ab");
       }
     }
 
@@ -1504,115 +1314,6 @@
       ctx.fillStyle = "#9c6d4c";
       this.drawRoundedRect(ctx, -6, 0, 12, 14, 5);
       ctx.fill();
-    },
-
-    drawPlayer(ctx, player, time, state) {
-      const isMoving = Math.hypot(player.vx, player.vy) > 10;
-      const bounce = isMoving ? Math.abs(Math.sin(player.walkPhase)) * 3.2 : Math.sin(player.idlePhase) * 0.9;
-      const footSwing = isMoving ? Math.sin(player.walkPhase) * 3.5 : 0;
-
-      ctx.save();
-      ctx.translate(player.x, player.y);
-
-      // Gentle oval shadow
-      ctx.fillStyle = CONFIG.PALETTE.shadow;
-      ctx.beginPath();
-      ctx.ellipse(0, 8, 8.5, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Little swinging explorer boots
-      ctx.fillStyle = "#7a553a";
-      ctx.beginPath();
-      ctx.arc(-3.5, 5 + footSwing * 0.5, 2.6, 0, Math.PI * 2);
-      ctx.arc(3.5, 5 - footSwing * 0.5, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Plump pastel mint-teal tunic
-      ctx.strokeStyle = CONFIG.PALETTE.outline;
-      ctx.lineWidth = 1.8;
-      ctx.fillStyle = "#6fd4a4";
-      this.drawRoundedRect(ctx, -7, -6 - bounce, 14, 12, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cozy pastel coral scarf
-      ctx.fillStyle = CONFIG.PALETTE.pastelPink;
-      this.drawRoundedRect(ctx, -6, -7 - bounce, 12, 4, 2);
-      ctx.fill();
-
-      // Round expressive head
-      ctx.fillStyle = "#ffe3c6";
-      ctx.beginPath();
-      ctx.arc(0, -13 - bounce, 6.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Blinking cute eyes & rosy cheeks
-      const blink = Math.sin(time * 1.3) > 0.97;
-      const eyeOffset = player.facing * 1.6;
-      ctx.fillStyle = "#3f362c";
-      if (blink) {
-        ctx.fillRect(-3 + eyeOffset, -13.5 - bounce, 2, 1);
-        ctx.fillRect(1.5 + eyeOffset, -13.5 - bounce, 2, 1);
-      } else {
-        ctx.beginPath();
-        ctx.arc(-2.2 + eyeOffset, -13.2 - bounce, 1.1, 0, Math.PI * 2);
-        ctx.arc(2.4 + eyeOffset, -13.2 - bounce, 1.1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.fillStyle = "rgba(245, 169, 169, 0.65)";
-      ctx.beginPath();
-      ctx.arc(-4 + eyeOffset, -11.2 - bounce, 1.5, 0, Math.PI * 2);
-      ctx.arc(4 + eyeOffset, -11.2 - bounce, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Adorable pastel buttercup cap + little leaf sprout
-      ctx.fillStyle = CONFIG.PALETTE.pastelButter;
-      ctx.beginPath();
-      ctx.arc(0, -16.5 - bounce, 6.2, Math.PI, 0);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = "#68b86a";
-      ctx.beginPath();
-      ctx.ellipse(2, -23.5 - bounce, 3.2, 1.8, -0.4, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Cute pastel umbrella during Spring Shower!
-      if (state.activeEvent?.id === "rain") {
-        ctx.strokeStyle = "#8c5e3b";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(6, -8 - bounce);
-        ctx.lineTo(6, -27 - bounce);
-        ctx.stroke();
-
-        ctx.fillStyle = CONFIG.PALETTE.pastelSky;
-        ctx.strokeStyle = CONFIG.PALETTE.outline;
-        ctx.beginPath();
-        ctx.arc(6, -26 - bounce, 12, Math.PI, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // Expressive floating reaction bubble
-      if (player.reaction) {
-        ctx.fillStyle = "rgba(255, 250, 240, 0.94)";
-        ctx.strokeStyle = CONFIG.PALETTE.outline;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(0, -34 - bounce, 10, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.font = "12px Segoe UI, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(player.reaction.icon, 0, -33.5 - bounce);
-      }
-
-      ctx.restore();
     }
   };
 
@@ -1686,12 +1387,11 @@
       // 5. Placement / Selection Ring (no square boxes!)
       this.drawInteractionRing(ctx);
 
-      // 6. Depth-sorted Trees, Rocks, Buildings, Tiny Villagers & Player Character
+      // 6. Depth-sorted Trees, Rocks, Buildings & Tiny Villagers
       const drawables = [];
       for (const p of this.state.props) drawables.push({ y: p.y, kind: "prop", data: p });
       for (const b of this.state.buildings) drawables.push({ y: b.y, kind: "building", data: b });
       for (const v of this.state.villagers) drawables.push({ y: v.y, kind: "villager", data: v });
-      if (this.state.player) drawables.push({ y: this.state.player.y, kind: "player", data: this.state.player });
       drawables.sort((a, b) => a.y - b.y);
 
       for (const item of drawables) {
@@ -1700,8 +1400,6 @@
           else CartoonArt.drawRock(ctx, item.data);
         } else if (item.kind === "building") {
           CartoonArt.drawBuilding(ctx, item.data, this.time);
-        } else if (item.kind === "player") {
-          CartoonArt.drawPlayer(ctx, item.data, this.time, this.state);
         } else {
           this.drawVillager(ctx, item.data);
         }
@@ -1956,7 +1654,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     9. InputHandler — Smooth Pan, Zoom & Continuous World Picking
+     9. InputHandler — Smooth Damped Camera Pan/Zoom & Town Selection
      ------------------------------------------------------------------------ */
   class InputHandler {
     constructor(canvas, state, renderer, sim, bus) {
@@ -1970,80 +1668,9 @@
       this.isDragging = false;
       this.dragMoved = false;
       this.lastMouse = { x: 0, y: 0 };
+      this.pinchDist = null;
 
       this.bindEvents();
-      this.bindTouchControls();
-    }
-
-    bindTouchControls() {
-      const base = document.getElementById("joystick-base");
-      const knob = document.getElementById("joystick-knob");
-      const interactBtn = document.getElementById("btn-interact");
-      if (!base || !knob || !interactBtn) return;
-
-      let activePointer = null;
-      const maxDist = 28;
-
-      const updateStick = (clientX, clientY) => {
-        const rect = base.getBoundingClientRect();
-        const cx = rect.left + rect.width * 0.5;
-        const cy = rect.top + rect.height * 0.5;
-        let dx = clientX - cx;
-        let dy = clientY - cy;
-        const dist = Math.hypot(dx, dy);
-        if (dist > maxDist) {
-          dx = (dx / dist) * maxDist;
-          dy = (dy / dist) * maxDist;
-        }
-        knob.style.transform = `translate(${dx}px, ${dy}px)`;
-        this.state.player.joyX = dx / maxDist;
-        this.state.player.joyY = dy / maxDist;
-      };
-
-      const resetStick = () => {
-        activePointer = null;
-        knob.style.transform = "translate(0px, 0px)";
-        this.state.player.joyX = 0;
-        this.state.player.joyY = 0;
-      };
-
-      base.addEventListener("pointerdown", (e) => {
-        if (!this.state.isPlaying) return;
-        e.preventDefault();
-        activePointer = e.pointerId;
-        base.setPointerCapture(e.pointerId);
-        updateStick(e.clientX, e.clientY);
-      });
-
-      base.addEventListener("pointermove", (e) => {
-        if (e.pointerId !== activePointer) return;
-        updateStick(e.clientX, e.clientY);
-      });
-
-      base.addEventListener("pointerup", (e) => {
-        if (e.pointerId === activePointer) resetStick();
-      });
-      base.addEventListener("pointercancel", resetStick);
-
-      interactBtn.addEventListener("click", () => {
-        if (!this.state.isPlaying) return;
-        this.sim.triggerPlayerInteract();
-      });
-
-      this.bus.on("player:nearby", (near) => {
-        const iconEl = document.getElementById("interact-icon");
-        const labelEl = document.getElementById("interact-label");
-        if (!iconEl || !labelEl) return;
-        if (near) {
-          iconEl.textContent = near.icon;
-          labelEl.textContent = near.label;
-          interactBtn.classList.add("context-active");
-        } else {
-          iconEl.textContent = "✨";
-          labelEl.textContent = "Explore";
-          interactBtn.classList.remove("context-active");
-        }
-      });
     }
 
     bindEvents() {
@@ -2061,8 +1688,8 @@
           const dy = e.clientY - this.lastMouse.y;
           if (Math.hypot(dx, dy) > 4) this.dragMoved = true;
 
-          this.state.camera.x -= dx / this.state.camera.zoom;
-          this.state.camera.y -= dy / this.state.camera.zoom;
+          this.state.camera.targetX -= dx / this.state.camera.zoom;
+          this.state.camera.targetY -= dy / this.state.camera.zoom;
           this.clampCamera();
           this.lastMouse = { x: e.clientX, y: e.clientY };
         }
@@ -2078,6 +1705,57 @@
         if (this.state.isPlaying && !this.dragMoved && e.target === this.canvas) {
           const world = this.renderer.screenToWorld(e.clientX, e.clientY);
           this.handleWorldClick(world.x, world.y);
+        }
+      });
+
+      // Touch drag-to-pan, tap-to-select & two-finger pinch-to-zoom
+      this.canvas.addEventListener("touchstart", (e) => {
+        if (!this.state.isPlaying) return;
+        if (e.touches.length === 1) {
+          this.isDragging = true;
+          this.dragMoved = false;
+          this.lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        } else if (e.touches.length === 2) {
+          this.isDragging = false;
+          this.pinchDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+        }
+      }, { passive: true });
+
+      this.canvas.addEventListener("touchmove", (e) => {
+        if (!this.state.isPlaying) return;
+        e.preventDefault();
+        if (e.touches.length === 1 && this.isDragging) {
+          const dx = e.touches[0].clientX - this.lastMouse.x;
+          const dy = e.touches[0].clientY - this.lastMouse.y;
+          if (Math.hypot(dx, dy) > 5) this.dragMoved = true;
+
+          this.state.camera.targetX -= dx / this.state.camera.zoom;
+          this.state.camera.targetY -= dy / this.state.camera.zoom;
+          this.clampCamera();
+          this.lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        } else if (e.touches.length === 2 && this.pinchDist) {
+          const newDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          const zoomDelta = (newDist - this.pinchDist) * 0.004;
+          this.adjustZoom(zoomDelta);
+          this.pinchDist = newDist;
+        }
+      }, { passive: false });
+
+      this.canvas.addEventListener("touchend", (e) => {
+        if (e.touches.length < 2) this.pinchDist = null;
+        if (this.isDragging && e.touches.length === 0) {
+          this.isDragging = false;
+          if (this.state.isPlaying && !this.dragMoved && e.changedTouches[0]) {
+            const t = e.changedTouches[0];
+            const world = this.renderer.screenToWorld(t.clientX, t.clientY);
+            this.handleWorldClick(world.x, world.y);
+          }
         }
       });
 
@@ -2117,30 +1795,37 @@
     }
 
     update(dt) {
-      const speed = (CONFIG.CAMERA.PAN_SPEED / this.state.camera.zoom) * dt;
-      if (this.keys.has("w") || this.keys.has("arrowup")) this.state.camera.y -= speed;
-      if (this.keys.has("s") || this.keys.has("arrowdown")) this.state.camera.y += speed;
-      if (this.keys.has("a") || this.keys.has("arrowleft")) this.state.camera.x -= speed;
-      if (this.keys.has("d") || this.keys.has("arrowright")) this.state.camera.x += speed;
+      const cam = this.state.camera;
+      const speed = (CONFIG.CAMERA.PAN_SPEED / cam.zoom) * dt;
+      if (this.keys.has("w") || this.keys.has("arrowup")) cam.targetY -= speed;
+      if (this.keys.has("s") || this.keys.has("arrowdown")) cam.targetY += speed;
+      if (this.keys.has("a") || this.keys.has("arrowleft")) cam.targetX -= speed;
+      if (this.keys.has("d") || this.keys.has("arrowright")) cam.targetX += speed;
       this.clampCamera();
+
+      // Smooth damped camera interpolation
+      const lerp = Math.min(1, dt * 12);
+      cam.x += (cam.targetX - cam.x) * lerp;
+      cam.y += (cam.targetY - cam.y) * lerp;
+      cam.zoom += (cam.targetZoom - cam.zoom) * lerp;
     }
 
     adjustZoom(delta) {
-      this.state.camera.zoom = Math.max(
+      this.state.camera.targetZoom = Math.max(
         CONFIG.CAMERA.MIN_ZOOM,
-        Math.min(CONFIG.CAMERA.MAX_ZOOM, this.state.camera.zoom + delta)
+        Math.min(CONFIG.CAMERA.MAX_ZOOM, this.state.camera.targetZoom + delta)
       );
     }
 
     centerCamera() {
-      this.state.camera.x = WorldGeometry.PLAZA.x;
-      this.state.camera.y = WorldGeometry.PLAZA.y + 40;
-      this.state.camera.zoom = 0.92;
+      this.state.camera.targetX = WorldGeometry.PLAZA.x;
+      this.state.camera.targetY = WorldGeometry.PLAZA.y + 40;
+      this.state.camera.targetZoom = 0.92;
     }
 
     clampCamera() {
-      this.state.camera.x = Math.max(120, Math.min(CONFIG.WORLD_W - 120, this.state.camera.x));
-      this.state.camera.y = Math.max(120, Math.min(CONFIG.WORLD_H - 120, this.state.camera.y));
+      this.state.camera.targetX = Math.max(120, Math.min(CONFIG.WORLD_W - 120, this.state.camera.targetX));
+      this.state.camera.targetY = Math.max(120, Math.min(CONFIG.WORLD_H - 120, this.state.camera.targetY));
     }
 
     handleWorldClick(x, y) {
@@ -2151,8 +1836,7 @@
         if (hit) {
           this.bus.emit("inspector:open", hit);
         } else {
-          // Tap-to-walk on open meadow/roads without needing keyboard controls
-          this.state.player.moveTarget = { x, y };
+          this.bus.emit("inspector:close");
         }
       } else if (tool === "gather") {
         this.sim.gatherAt(x, y);
@@ -2288,6 +1972,7 @@
       });
       this.bus.on("toast", ({ message, warn }) => this.showToast(message, warn));
       this.bus.on("inspector:open", (hit) => this.openInspector(hit));
+      this.bus.on("inspector:close", () => this.el.inspector.classList.add("hidden"));
     }
 
     refresh() {
@@ -2429,8 +2114,7 @@
         hudPanels: [
           document.getElementById("top-hud"),
           document.getElementById("event-log-panel"),
-          document.getElementById("bottom-hud"),
-          document.getElementById("touch-controls")
+          document.getElementById("bottom-hud")
         ]
       };
 
