@@ -269,8 +269,8 @@
 
       <div id="dash-level-section" class="dash-challenges-section">
         <div class="challenges-header">
-          <span>🎯 Level 1 Goals</span>
-          <span id="level-goal-count" class="challenges-count">0 / 3</span>
+          <span id="level-goals-title">🎯 Level 1 Goals</span>
+          <span id="level-goal-count" class="challenges-count">0 / 5</span>
         </div>
         <div id="dash-level-goals" class="challenges-list"></div>
       </div>
@@ -350,18 +350,18 @@
     <!-- Toast Notification -->
     <div id="toast-container" aria-live="polite"></div>
 
-    <!-- Level 2 Unlocked Celebration Modal -->
+    <!-- Level Progression / Victory Modal -->
     <div id="level-up-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="levelup-title">
       <div class="modal-card levelup-card">
         <div class="modal-header">
           <h2 id="levelup-title">🎉 Level 2 Unlocked!</h2>
           <button id="btn-close-levelup" class="icon-btn" aria-label="Close">✕</button>
         </div>
-        <div class="modal-body">
+        <div id="levelup-body" class="modal-body">
           <p><strong>Amazing stewardship!</strong> You mastered construction, demolition, resource management, and pollution control in Level 1.</p>
           <ul>
             <li><strong>Harmony Reward:</strong> <code>+25 Wood</code>, <code>+25 Stone</code>, <code>+20 Food</code> &amp; <code>+20 Water</code></li>
-            <li><strong>Level 2 Target:</strong> Grow your expanding valley while keeping <strong>Env. Health ≥ 85%</strong>, <strong>Happiness ≥ 85%</strong> &amp; <strong>Pollution ≤ 15%</strong>.</li>
+            <li><strong>Level 2 Target:</strong> Replace unsuitable legacy buildings with clean eco-infrastructure!</li>
           </ul>
         </div>
         <div class="modal-footer">

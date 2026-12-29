@@ -301,6 +301,22 @@
         pollutionDelta: -3,
         consumes: {},
         produces: { food: 1, water: 1 }
+      },
+      legacy: {
+        id: "legacy",
+        name: "Old Smokestack",
+        icon: "🏭",
+        radius: 36,
+        hidden: true,
+        isLegacy: true,
+        desc: "Outdated coal burner puffing smoke & lowering happiness. Demolish & replace with clean energy!",
+        cost: { wood: 16, materials: 16 },
+        popCap: 0,
+        energyUse: -2,
+        ecoImpact: -8,
+        pollutionDelta: 18,
+        consumes: { water: 0.4 },
+        produces: {}
       }
     },
 
@@ -637,6 +653,8 @@
       this.gatheredCount = 0;
       this.demolishedCount = 0;
       this.level1Done = false;
+      this.level2Done = false;
+      this.level3Done = false;
       this.tipDismissed = false;
       this.ecoScore = 94;
       this.flows = { wood: 0, materials: 0, food: 0, water: 0 };
@@ -1506,27 +1524,118 @@
 
     checkLevel1Goals() {
       const s = this.state;
-      if (s.level1Done) return;
-      const healthOk = s.ecoScore >= 75;
-      const pollutionOk = s.pollution <= 25;
-      if (
-        (s.gatheredCount || 0) >= 1 &&
-        (s.builtCount || 0) >= 1 &&
-        (s.upgradedCount || 0) >= 1 &&
-        (s.demolishedCount || 0) >= 1 &&
-        healthOk &&
-        pollutionOk
-      ) {
-        s.level1Done = true;
-        s.level = 2;
-        s.resources.wood += 25;
-        s.resources.materials += 25;
-        s.resources.food += 20;
-        s.resources.water += 20;
-        s.addLog("🎉 Level 1 Complete! Level 2 Unlocked (+25🪵 +25🪨 +20🥐 +20💧)");
-        this.notifyVillagers("🎉", 3.5);
-        this.bus.emit("level:unlocked", 2);
+      const legacyLeft = s.buildings.filter((b) => b.id === "legacy").length;
+      const sustainableCount = s.buildings.filter((b) =>
+        ["solar", "wind", "recycling", "biogas", "wastehub", "garden", "nursery"].includes(b.id)
+      ).length;
+      const upgradedTotal = s.buildings.filter((b) => (b.level || 1) >= 2).length;
+
+      if (s.level === 1 && !s.level1Done) {
+        if (
+          (s.gatheredCount || 0) >= 1 &&
+          (s.builtCount || 0) >= 1 &&
+          (s.upgradedCount || 0) >= 1 &&
+          (s.demolishedCount || 0) >= 1 &&
+          s.ecoScore >= 75 &&
+          s.pollution <= 25
+        ) {
+          s.level1Done = true;
+          this.advanceToLevel(2);
+        }
+      } else if (s.level === 2 && !s.level2Done) {
+        if (
+          legacyLeft === 0 &&
+          sustainableCount >= 5 &&
+          s.ecoScore >= 80 &&
+          (s.happiness ?? 0) >= 80 &&
+          s.pollution <= 20 &&
+          s.wasteCapacity >= s.villageWaste
+        ) {
+          s.level2Done = true;
+          this.advanceToLevel(3);
+        }
+      } else if (s.level === 3 && !s.level3Done) {
+        if (
+          legacyLeft === 0 &&
+          upgradedTotal >= 3 &&
+          s.ecoScore >= 88 &&
+          (s.biodiversity ?? 0) >= 85 &&
+          (s.happiness ?? 0) >= 85 &&
+          s.pollution <= 12
+        ) {
+          s.level3Done = true;
+          s.addLog("🏆 VICTORY! You created a thriving Verdant Utopia!");
+          this.notifyVillagers("🏆", 4.5);
+          this.bus.emit("level:unlocked", 4); // 4 = Grand Victory
+        }
       }
+    }
+
+    advanceToLevel(nextLvl) {
+      const s = this.state;
+      s.level = nextLvl;
+
+      if (nextLvl === 2) {
+        // Scarcer reward, limited construction space + 2 unsuitable legacy buildings
+        s.resources.wood += 20;
+        s.resources.materials += 20;
+        s.resources.food += 15;
+        s.resources.water += 15;
+
+        const spots = [
+          { x: 1095, y: 830 },
+          { x: 1470, y: 865 }
+        ];
+        for (const sp of spots) {
+          s.buildings.push({
+            uid: `bld_${s.nextBuildingId++}`,
+            id: "legacy",
+            x: sp.x,
+            y: sp.y,
+            builtDay: s.day,
+            level: 1,
+            buildAnim: 0,
+            upgradeAnim: 0,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+        // Add extra mossy boulders to tighten building space
+        for (let i = 0; i < 6; i++) {
+          const rx = 560 + i * 210;
+          const ry = 320 + (i % 2) * 80;
+          if (!WorldGeometry.isNearRoad(rx, ry, 42) && !WorldGeometry.isNearRiver(rx, ry, 45)) {
+            s.props.push({ uid: `prop_l2_${i}`, type: "rock", x: rx, y: ry, radius: 26, scale: 1.15, seed: i });
+          }
+        }
+        s.addLog("🚀 Level 2 Unlocked! Replace the 2 Old Smokestacks with clean energy!");
+      } else if (nextLvl === 3) {
+        // Complex pollution, scarce resources & final sanctuary targets
+        s.resources.wood = Math.max(25, Math.floor(s.resources.wood * 0.75) + 12);
+        s.resources.materials = Math.max(25, Math.floor(s.resources.materials * 0.75) + 12);
+
+        const spots = [
+          { x: 760, y: 525 },
+          { x: 1685, y: 635 },
+          { x: 1210, y: 1245 }
+        ];
+        for (const sp of spots) {
+          s.buildings.push({
+            uid: `bld_${s.nextBuildingId++}`,
+            id: "legacy",
+            x: sp.x,
+            y: sp.y,
+            builtDay: s.day,
+            level: 1,
+            buildAnim: 0,
+            upgradeAnim: 0,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+        s.addLog("🏆 Level 3 Unlocked! Final Sanctuary Challenge — clear all 3 smokestacks!");
+      }
+
+      this.notifyVillagers("🎉", 3.5);
+      this.bus.emit("level:unlocked", nextLvl);
     }
 
     evaluateChallenges() {
@@ -1903,6 +2012,7 @@
         case "recycling": this.drawRecycling(ctx, time); break;
         case "biogas": this.drawBiogas(ctx, time); break;
         case "wastehub": this.drawWasteHub(ctx, time); break;
+        case "legacy": this.drawLegacy(ctx, time, b.phase); break;
         case "hall": this.drawHall(ctx, time); break;
       }
 
@@ -2440,6 +2550,36 @@
         ctx.fillStyle = `rgba(216, 247, 250, ${(0.8 * (1 - lift)).toFixed(2)})`;
         ctx.beginPath();
         ctx.arc(-6 + i * 6, -16 - lift * 16, 2.5 + lift * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+
+    drawLegacy(ctx, time, phase) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      // Muted dusty-grey industrial base
+      ctx.fillStyle = "#9c978d";
+      this.drawRoundedRect(ctx, -22, -8, 44, 22, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tall smokestack
+      ctx.fillStyle = "#7a746c";
+      this.drawRoundedRect(ctx, 6, -34, 11, 28, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Warning coral stripe
+      ctx.fillStyle = "#d97b6c";
+      ctx.fillRect(6, -26, 11, 5);
+
+      // Soft puffing grey smoke
+      for (let i = 0; i < 3; i++) {
+        const puff = (time * 0.55 + phase + i * 0.33) % 1;
+        ctx.fillStyle = `rgba(118, 112, 106, ${(0.58 * (1 - puff)).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(11.5 + Math.sin(time * 2 + i) * 5, -36 - puff * 24, 5 + puff * 6, 0, Math.PI * 2);
         ctx.fill();
       }
     },
@@ -3411,6 +3551,7 @@
     buildPalette() {
       this.el.palette.innerHTML = "";
       for (const b of Object.values(CONFIG.BUILDINGS)) {
+        if (b.hidden) continue;
         const btn = document.createElement("button");
         btn.className = "build-btn";
         btn.dataset.tool = `build:${b.id}`;
@@ -3516,7 +3657,25 @@
       this.bus.on("toast", ({ message, warn }) => this.showToast(message, warn));
       this.bus.on("inspector:open", (hit) => this.openInspector(hit));
       this.bus.on("inspector:close", () => this.el.inspector.classList.add("hidden"));
-      this.bus.on("level:unlocked", () => {
+      this.bus.on("level:unlocked", (lvl) => {
+        const titleEl = document.getElementById("levelup-title");
+        const bodyEl = document.getElementById("levelup-body");
+        const btnEl = document.getElementById("btn-continue-level2");
+        if (titleEl && bodyEl && btnEl) {
+          if (lvl === 2) {
+            titleEl.textContent = "🎉 Level 2 Unlocked!";
+            bodyEl.innerHTML = `<p><strong>Great stewardship!</strong> You mastered the basics in Level 1.</p><ul><li><strong>New Challenge:</strong> 2 unsuitable <strong>Old Smokestacks</strong> appeared with limited space!</li><li><strong>Goal:</strong> Demolish them, add sustainable buildings, and reach <strong>Health ≥80%</strong>, <strong>Happy ≥80%</strong> &amp; <strong>Pollution ≤20%</strong>.</li></ul>`;
+            btnEl.textContent = "Enter Level 2! 🚀";
+          } else if (lvl === 3) {
+            titleEl.textContent = "🏆 Level 3 Unlocked!";
+            bodyEl.innerHTML = `<p><strong>Outstanding balance!</strong> Ready for the final Sanctuary Challenge?</p><ul><li><strong>Complex Pollution:</strong> 3 Old Smokestacks &amp; scarce resources await.</li><li><strong>Victory Target:</strong> Clear all 3, upgrade <strong>3 buildings</strong> to Lv.2+, reach <strong>Health ≥88%</strong>, <strong>Bio ≥85%</strong>, <strong>Happy ≥85%</strong> &amp; <strong>Pollution ≤12%</strong>.</li></ul>`;
+            btnEl.textContent = "Enter Level 3! 🏆";
+          } else {
+            titleEl.textContent = "👑 Victory — Verdant Utopia!";
+            bodyEl.innerHTML = `<p><strong>Congratulations!</strong> Your Eco Village achieved peak sustainability, thriving biodiversity, and joyful community harmony across all 3 levels!</p><ul><li><strong>Final Env. Health:</strong> ${this.state.ecoScore}%</li><li><strong>Biodiversity:</strong> ${this.state.biodiversity}% • <strong>Happiness:</strong> ${this.state.happiness}%</li></ul>`;
+            btnEl.textContent = "Keep Playing Freely 🌼";
+          }
+        }
         this.el.levelUpModal?.classList.remove("hidden");
         this.refresh();
       });
@@ -3658,15 +3817,44 @@
 
     renderLevelGoals() {
       if (!this.el.levelGoalsList || !this.el.levelGoalCount) return;
-      const g = [
-        { label: "🪓 Gather 1 Tree/Rock", done: (this.state.gatheredCount || 0) >= 1, icon: "🪓", tip: "Resource Mgmt: Select Gather (2) and click a tree or mossy rock!" },
-        { label: "🏡 Build 1 Eco Building", done: (this.state.builtCount || 0) >= 1, icon: "🏡", tip: "Construction: Pick any eco-building below and place it on the meadow!" },
-        { label: "⬆️ Upgrade 1 Building", done: (this.state.upgradedCount || 0) >= 1, icon: "⬆️", tip: "Eco Growth: Click any building and tap Upgrade Eco in the Inspector!" },
-        { label: "🧹 Clear 1 Building", done: (this.state.demolishedCount || 0) >= 1, icon: "🧹", tip: "Demolition: Select Clear (4) or click Demolish in Inspector for a 50% refund!" },
-        { label: "🌿 Health ≥75% • Poll ≤25%", done: this.state.ecoScore >= 75 && this.state.pollution <= 25, icon: "♻️", tip: "Pollution Control: Keep Pollution ≤25% and Env. Health ≥75% with parks & recycling!" }
-      ];
+      const s = this.state;
+      const titleEl = document.getElementById("level-goals-title");
+      const legacyLeft = s.buildings.filter((b) => b.id === "legacy").length;
+      const sustainableCount = s.buildings.filter((b) =>
+        ["solar", "wind", "recycling", "biogas", "wastehub", "garden", "nursery"].includes(b.id)
+      ).length;
+      const upgradedTotal = s.buildings.filter((b) => (b.level || 1) >= 2).length;
+
+      let g = [];
+      if (s.level === 1) {
+        if (titleEl) titleEl.textContent = "🎯 Level 1 Goals";
+        g = [
+          { label: "🪓 Gather 1 Tree/Rock", done: (s.gatheredCount || 0) >= 1, icon: "🪓", tip: "Resource Mgmt: Select Gather (2) and click a tree or mossy rock!" },
+          { label: "🏡 Build 1 Eco Building", done: (s.builtCount || 0) >= 1, icon: "🏡", tip: "Construction: Pick any eco-building below and place it on the meadow!" },
+          { label: "⬆️ Upgrade 1 Building", done: (s.upgradedCount || 0) >= 1, icon: "⬆️", tip: "Eco Growth: Click any building and tap Upgrade Eco in the Inspector!" },
+          { label: "🧹 Clear 1 Building", done: (s.demolishedCount || 0) >= 1, icon: "🧹", tip: "Demolition: Select Clear (4) or click Demolish in Inspector for a 50% refund!" },
+          { label: "🌿 Health ≥75% • Poll ≤25%", done: s.ecoScore >= 75 && s.pollution <= 25, icon: "♻️", tip: "Pollution Control: Keep Pollution ≤25% and Env. Health ≥75% with parks & recycling!" }
+        ];
+      } else if (s.level === 2) {
+        if (titleEl) titleEl.textContent = "🎯 Level 2 Goals";
+        g = [
+          { label: `🧹 Clear Smokestacks (${legacyLeft} left)`, done: legacyLeft === 0, icon: "🏭", tip: "Level 2: Demolish the 2 grey Old Smokestacks & replace with clean energy!" },
+          { label: `♻️ Eco Buildings (${sustainableCount}/5)`, done: sustainableCount >= 5, icon: "☀️", tip: "Sustainability: Build Solar, Wind, Recycling, Compost or Flower Parks!" },
+          { label: "🌿 Health ≥80% • Poll ≤20%", done: s.ecoScore >= 80 && s.pollution <= 20, icon: "🌿", tip: "Balance: Expand recycling & parks to keep Pollution ≤20%!" },
+          { label: "😊 Happy ≥80% • Waste 100%", done: (s.happiness ?? 0) >= 80 && s.wasteCapacity >= s.villageWaste, icon: "😊", tip: "Community: Keep villagers happy and all waste processed!" }
+        ];
+      } else {
+        if (titleEl) titleEl.textContent = "🏆 Level 3 Victory Goals";
+        g = [
+          { label: `🧹 Clear Smokestacks (${legacyLeft} left)`, done: legacyLeft === 0, icon: "🏭", tip: "Level 3: Remove all 3 polluting Old Smokestacks!" },
+          { label: `⬆️ Upgrade 3 Bldgs (${upgradedTotal}/3)`, done: upgradedTotal >= 3, icon: "⬆️", tip: "Upgrades: Upgrade at least 3 eco buildings to Lv.2+!" },
+          { label: "🌿 Health ≥88% • Poll ≤12%", done: s.ecoScore >= 88 && s.pollution <= 12, icon: "🌿", tip: "Sanctuary: Achieve peak clean air & Environmental Health!" },
+          { label: "🦋 Bio ≥85% • Happy ≥85%", done: (s.biodiversity ?? 0) >= 85 && (s.happiness ?? 0) >= 85, icon: "🦋", tip: "Utopia: Add Apiaries, Parks & Tree Groves for peak Biodiversity & Joy!" }
+        ];
+      }
+
       const doneCount = g.filter((x) => x.done).length;
-      this.el.levelGoalCount.textContent = this.state.level1Done ? "Lv.2 Unlocked! 🎉" : `${doneCount} / ${g.length}`;
+      this.el.levelGoalCount.textContent = s.level3Done ? "Victory! 👑" : `${doneCount} / ${g.length}`;
       this.el.levelGoalsList.innerHTML = g.map((item) => `
         <div class="goal-item${item.done ? " done" : ""}">
           <span>${item.label}</span>
@@ -3674,10 +3862,9 @@
         </div>
       `).join("");
 
-      // Update floating guided visual instruction banner
-      if (this.el.tipBanner && !this.state.tipDismissed) {
+      if (this.el.tipBanner && !s.tipDismissed) {
         const nextGoal = g.find((x) => !x.done);
-        if (nextGoal && this.state.level === 1) {
+        if (nextGoal && !s.level3Done) {
           this.el.tipIcon.textContent = nextGoal.icon;
           this.el.tipText.textContent = nextGoal.tip;
           this.el.tipBanner.classList.remove("hidden");
