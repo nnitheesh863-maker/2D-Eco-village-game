@@ -37,10 +37,10 @@
     },
 
     INITIAL_RESOURCES: {
-      wood: 55,
-      materials: 35,
-      food: 40,
-      water: 40
+      wood: 80,
+      materials: 60,
+      food: 55,
+      water: 55
     },
 
     PALETTE: {
@@ -630,6 +630,14 @@
       this.resolvedChallengeIds = new Set();
       this.villageWaste = 8;
       this.wasteCapacity = 16;
+      this.happiness = 92;
+      this.level = 1;
+      this.builtCount = 0;
+      this.upgradedCount = 0;
+      this.gatheredCount = 0;
+      this.demolishedCount = 0;
+      this.level1Done = false;
+      this.tipDismissed = false;
       this.ecoScore = 94;
       this.flows = { wood: 0, materials: 0, food: 0, water: 0 };
       this.day = 1;
@@ -702,8 +710,12 @@
     createVillager(x, y) {
       const outfits = [CONFIG.PALETTE.pastelPink, CONFIG.PALETTE.pastelSky, CONFIG.PALETTE.pastelButter, CONFIG.PALETTE.pastelLavender];
       const hats = ["#e58f7c", "#6eb57c", "#f0c869", "#7faed1"];
+      const names = ["Milo", "Pip", "Clover", "Sunny", "Fern", "Bram", "Lulu", "Rowan"];
+      const roles = ["Gardener", "Steward", "Recycler", "Baker", "Artisan"];
       const idx = Math.floor(Math.random() * outfits.length);
       return {
+        name: names[Math.floor(Math.random() * names.length)],
+        role: roles[Math.floor(Math.random() * roles.length)],
         x,
         y,
         targetX: x,
@@ -712,7 +724,10 @@
         outfit: outfits[idx],
         hat: hats[idx],
         speed: 38 + Math.random() * 16,
-        phase: Math.random() * Math.PI * 2
+        phase: Math.random() * Math.PI * 2,
+        mood: 92,
+        moodIcon: null,
+        moodTimer: 0
       };
     }
 
@@ -969,6 +984,21 @@
         const v = this.state.villagers[idx];
         v.phase += dt * 7;
         v.schedule = phase === "night" ? "home" : phase === "dusk" ? "socialize" : phase === "dawn" ? "travel" : "work";
+
+        // Update individual villager mood & occasional visible reaction bubble
+        const targetMood = this.state.happiness ?? 90;
+        v.mood = (v.mood ?? 90) + (targetMood - (v.mood ?? 90)) * Math.min(1, dt * 1.5);
+        if (v.moodTimer > 0) {
+          v.moodTimer -= dt;
+          if (v.moodTimer <= 0) v.moodIcon = null;
+        } else if (Math.random() < dt * 0.12) {
+          if (this.state.pollution >= 40) { v.moodIcon = "🌫️"; v.moodTimer = 2.6; }
+          else if (this.state.resources.water < 15) { v.moodIcon = "💧"; v.moodTimer = 2.6; }
+          else if (this.state.resources.food < 15) { v.moodIcon = "🥐"; v.moodTimer = 2.6; }
+          else if (this.state.netEnergy < 0) { v.moodIcon = "⚡"; v.moodTimer = 2.6; }
+          else if (v.mood >= 82) { v.moodIcon = Math.random() < 0.5 ? "😊" : "💛"; v.moodTimer = 2.2; }
+        }
+
         const dx = v.targetX - v.x;
         const dy = v.targetY - v.y;
         const dist = Math.hypot(dx, dy);
@@ -1331,9 +1361,18 @@
       this.state.spawnParticles(b.x, b.y - 12, CONFIG.PALETTE.pastelButter, 14);
       this.state.addFloatingText(b.x, b.y - 38, `Upgraded Lv.${b.level}! ✨`, "#468a54");
       this.state.addLog(`✨ Upgraded ${def.name} to Lv.${b.level} (+Eco Harmony)!`);
+      this.state.upgradedCount = (this.state.upgradedCount || 0) + 1;
+      this.notifyVillagers("✨", 2.4);
       this.recalculateStats();
       this.bus.emit("ui:refresh");
       return true;
+    }
+
+    notifyVillagers(icon, duration = 2.2) {
+      for (const v of this.state.villagers || []) {
+        v.moodIcon = icon;
+        v.moodTimer = duration;
+      }
     }
 
     recalculateStats() {
@@ -1447,7 +1486,47 @@
       const eventBonus = evEffect === "ecoBoost" ? 5 : 0;
       this.state.ecoScore = Math.max(0, Math.min(100, Math.round(baseEco - penalty + eventBonus)));
 
+      // Community Happiness & Satisfaction driven by Env. Health, facilities & challenges
+      const greenParks = this.state.buildings.filter((b) => ["garden", "hall", "nursery", "plantation"].includes(b.id)).length;
+      const facilityDeficit =
+        (this.state.resources.food < 15 ? 12 : 0) +
+        (this.state.resources.water < 15 ? 12 : 0) +
+        (this.state.netEnergy < 0 ? 10 : 0) +
+        (this.state.villageWaste > this.state.wasteCapacity ? 10 : 0);
+      const rawHappy = 58
+        + this.state.ecoScore * 0.34
+        + Math.min(12, greenParks * 2.5)
+        - this.state.pollution * 0.32
+        - facilityDeficit;
+      this.state.happiness = Math.max(10, Math.min(100, Math.round(rawHappy)));
+
       this.evaluateChallenges();
+      this.checkLevel1Goals();
+    }
+
+    checkLevel1Goals() {
+      const s = this.state;
+      if (s.level1Done) return;
+      const healthOk = s.ecoScore >= 75;
+      const pollutionOk = s.pollution <= 25;
+      if (
+        (s.gatheredCount || 0) >= 1 &&
+        (s.builtCount || 0) >= 1 &&
+        (s.upgradedCount || 0) >= 1 &&
+        (s.demolishedCount || 0) >= 1 &&
+        healthOk &&
+        pollutionOk
+      ) {
+        s.level1Done = true;
+        s.level = 2;
+        s.resources.wood += 25;
+        s.resources.materials += 25;
+        s.resources.food += 20;
+        s.resources.water += 20;
+        s.addLog("🎉 Level 1 Complete! Level 2 Unlocked (+25🪵 +25🪨 +20🥐 +20💧)");
+        this.notifyVillagers("🎉", 3.5);
+        this.bus.emit("level:unlocked", 2);
+      }
     }
 
     evaluateChallenges() {
@@ -1573,6 +1652,8 @@
       this.state.spawnParticles(x, y - 6, CONFIG.PALETTE.pastelMint, 12);
       this.state.addFloatingText(x, y - 34, `Built ${def.name}!`, "#3f7d47");
       this.state.addLog(`🏗️ Constructed ${def.name}.`);
+      this.state.builtCount = (this.state.builtCount || 0) + 1;
+      this.notifyVillagers(def.isWaste || def.id === "garden" ? "🌿" : "😊", 2.0);
       this.recalculateStats();
       this.bus.emit("ui:refresh");
       return true;
@@ -1637,6 +1718,7 @@
 
       this.state.spawnParticles(prop.x, prop.y, CONFIG.PALETTE.pastelButter, 12);
       this.state.addFloatingText(prop.x, prop.y - 24, `+${amt} ${res}`, "#8f6218");
+      this.state.gatheredCount = (this.state.gatheredCount || 0) + 1;
       this.recalculateStats();
       this.bus.emit("ui:refresh");
       return true;
@@ -1669,6 +1751,7 @@
       this.state.spawnParticles(b.x, b.y - 8, CONFIG.PALETTE.pastelPink, 10);
       this.state.addFloatingText(b.x, b.y - 28, `Demolished (${refundParts.join(" ")})`, "#b3554b");
       this.state.addLog(`🧹 Demolished ${def.name} (${refundParts.join(" ")} refunded).`);
+      this.state.demolishedCount = (this.state.demolishedCount || 0) + 1;
 
       this.recalculateStats();
       if (this.state.population > this.state.popCap) {
@@ -2757,6 +2840,22 @@
       ctx.beginPath();
       ctx.arc(v.x, v.y - 9.5 - bob, 3.5, Math.PI, 0);
       ctx.fill();
+
+      // Visible animated mood/reaction bubble responding to village conditions
+      if (v.moodIcon) {
+        ctx.fillStyle = "rgba(255, 250, 240, 0.92)";
+        ctx.strokeStyle = CONFIG.PALETTE.outline;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(v.x, v.y - 22 - bob, 8.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = "10px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(v.moodIcon, v.x, v.y - 21.5 - bob);
+      }
     }
 
     drawBirds(ctx) {
@@ -3237,6 +3336,7 @@
         water: document.getElementById("res-water"),
         energy: document.getElementById("res-energy"),
         pop: document.getElementById("res-pop"),
+        happiness: document.getElementById("res-happiness"),
         bio: document.getElementById("res-bio"),
         pollution: document.getElementById("res-pollution"),
         pollutionPill: document.querySelector(".pollution-pill"),
@@ -3248,6 +3348,8 @@
         dashWeatherIcon: document.getElementById("dash-weather-icon"),
         dashWeatherName: document.getElementById("dash-weather-name"),
         dashWeatherEffect: document.getElementById("dash-weather-effect"),
+        dashHappyVal: document.getElementById("dash-happy-val"),
+        dashHappyBar: document.getElementById("dash-happy-bar"),
         dashHealthVal: document.getElementById("dash-health-val"),
         dashHealthBar: document.getElementById("dash-health-bar"),
         dashBioVal: document.getElementById("dash-bio-val"),
@@ -3263,6 +3365,12 @@
         dashWarnings: document.getElementById("dash-warnings"),
         challengesCount: document.getElementById("challenges-count"),
         challengesList: document.getElementById("dash-challenges-list"),
+        levelGoalCount: document.getElementById("level-goal-count"),
+        levelGoalsList: document.getElementById("dash-level-goals"),
+        tipBanner: document.getElementById("guided-tip-banner"),
+        tipIcon: document.getElementById("guided-tip-icon"),
+        tipText: document.getElementById("guided-tip-text"),
+        levelUpModal: document.getElementById("level-up-modal"),
         palette: document.getElementById("build-palette"),
         inspector: document.getElementById("inspector-panel"),
         inspectorTitle: document.getElementById("inspector-title"),
@@ -3379,6 +3487,18 @@
       if (cycleWeatherBtn) {
         cycleWeatherBtn.addEventListener("click", () => this.sim.cycleWeather());
       }
+
+      const dismissTip = document.getElementById("btn-dismiss-tip");
+      if (dismissTip) {
+        dismissTip.addEventListener("click", () => {
+          this.state.tipDismissed = true;
+          this.el.tipBanner?.classList.add("hidden");
+        });
+      }
+
+      const closeLvl = () => this.el.levelUpModal?.classList.add("hidden");
+      document.getElementById("btn-close-levelup")?.addEventListener("click", closeLvl);
+      document.getElementById("btn-continue-level2")?.addEventListener("click", closeLvl);
     }
 
     bindBus() {
@@ -3396,6 +3516,10 @@
       this.bus.on("toast", ({ message, warn }) => this.showToast(message, warn));
       this.bus.on("inspector:open", (hit) => this.openInspector(hit));
       this.bus.on("inspector:close", () => this.el.inspector.classList.add("hidden"));
+      this.bus.on("level:unlocked", () => {
+        this.el.levelUpModal?.classList.remove("hidden");
+        this.refresh();
+      });
     }
 
     refresh() {
@@ -3406,6 +3530,7 @@
       this.el.water.textContent = Math.floor(r.water);
       this.el.energy.textContent = (this.state.netEnergy >= 0 ? "+" : "") + this.state.netEnergy;
       this.el.pop.textContent = `${this.state.population}/${this.state.popCap}`;
+      if (this.el.happiness) this.el.happiness.textContent = `${this.state.happiness ?? 92}%`;
       if (this.el.bio) this.el.bio.textContent = `${this.state.biodiversity ?? 90}%`;
       this.el.pollution.textContent = `${this.state.pollution}%`;
       this.el.pollutionPill.classList.toggle("alert", this.state.pollution >= 40);
@@ -3421,7 +3546,7 @@
           tierName = t.name;
         }
       }
-      this.el.tier.textContent = tierName;
+      this.el.tier.textContent = `Level ${this.state.level || 1} • ${tierName}`;
 
       [0, 1, 2].forEach((spd) => {
         document.getElementById(`btn-speed-${spd}`).classList.toggle("active", this.state.speed === spd);
@@ -3450,6 +3575,11 @@
 
       this.el.dashHealthVal.textContent = `${health}%`;
       this.el.dashHealthBar.style.width = `${health}%`;
+      if (this.el.dashHappyVal && this.el.dashHappyBar) {
+        const happy = this.state.happiness ?? 92;
+        this.el.dashHappyVal.textContent = `${happy}%`;
+        this.el.dashHappyBar.style.width = `${happy}%`;
+      }
       if (this.el.dashBioVal && this.el.dashBioBar) {
         this.el.dashBioVal.textContent = `${bio}%`;
         this.el.dashBioBar.style.width = `${bio}%`;
@@ -3522,7 +3652,39 @@
         this.el.dashWarnings.innerHTML = warnings.map((w) => `<div class="warning-item">${w}</div>`).join("");
       }
 
+      this.renderLevelGoals();
       this.renderChallenges();
+    }
+
+    renderLevelGoals() {
+      if (!this.el.levelGoalsList || !this.el.levelGoalCount) return;
+      const g = [
+        { label: "🪓 Gather 1 Tree/Rock", done: (this.state.gatheredCount || 0) >= 1, icon: "🪓", tip: "Resource Mgmt: Select Gather (2) and click a tree or mossy rock!" },
+        { label: "🏡 Build 1 Eco Building", done: (this.state.builtCount || 0) >= 1, icon: "🏡", tip: "Construction: Pick any eco-building below and place it on the meadow!" },
+        { label: "⬆️ Upgrade 1 Building", done: (this.state.upgradedCount || 0) >= 1, icon: "⬆️", tip: "Eco Growth: Click any building and tap Upgrade Eco in the Inspector!" },
+        { label: "🧹 Clear 1 Building", done: (this.state.demolishedCount || 0) >= 1, icon: "🧹", tip: "Demolition: Select Clear (4) or click Demolish in Inspector for a 50% refund!" },
+        { label: "🌿 Health ≥75% • Poll ≤25%", done: this.state.ecoScore >= 75 && this.state.pollution <= 25, icon: "♻️", tip: "Pollution Control: Keep Pollution ≤25% and Env. Health ≥75% with parks & recycling!" }
+      ];
+      const doneCount = g.filter((x) => x.done).length;
+      this.el.levelGoalCount.textContent = this.state.level1Done ? "Lv.2 Unlocked! 🎉" : `${doneCount} / ${g.length}`;
+      this.el.levelGoalsList.innerHTML = g.map((item) => `
+        <div class="goal-item${item.done ? " done" : ""}">
+          <span>${item.label}</span>
+          <span>${item.done ? "✅" : "○"}</span>
+        </div>
+      `).join("");
+
+      // Update floating guided visual instruction banner
+      if (this.el.tipBanner && !this.state.tipDismissed) {
+        const nextGoal = g.find((x) => !x.done);
+        if (nextGoal && this.state.level === 1) {
+          this.el.tipIcon.textContent = nextGoal.icon;
+          this.el.tipText.textContent = nextGoal.tip;
+          this.el.tipBanner.classList.remove("hidden");
+        } else {
+          this.el.tipBanner.classList.add("hidden");
+        }
+      }
     }
 
     renderChallenges() {
@@ -3736,7 +3898,8 @@
           document.getElementById("top-hud"),
           document.getElementById("eco-dashboard"),
           document.getElementById("event-log-panel"),
-          document.getElementById("bottom-hud")
+          document.getElementById("bottom-hud"),
+          document.getElementById("guided-tip-banner")
         ]
       };
 

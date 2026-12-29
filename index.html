@@ -105,7 +105,7 @@
         <div class="brand-emblem" aria-hidden="true">🌼</div>
         <div class="brand-text">
           <h1>Eco Village</h1>
-          <span id="village-tier" class="tier-badge">Cozy Hamlet</span>
+          <span id="village-tier" class="tier-badge">Level 1 • Cozy Hamlet</span>
         </div>
       </div>
 
@@ -150,6 +150,11 @@
           <span class="res-label">Pollution</span>
           <strong id="res-pollution">0%</strong>
         </div>
+        <div class="res-pill happy-pill" title="Community Happiness">
+          <span class="res-icon">😊</span>
+          <span class="res-label">Happy</span>
+          <strong id="res-happiness">92%</strong>
+        </div>
         <div class="res-pill eco-pill" title="Environmental Health">
           <span class="res-icon">🌿</span>
           <span class="res-label">Env Health</span>
@@ -192,6 +197,15 @@
       </div>
 
       <div class="dash-meters">
+        <div class="meter-block">
+          <div class="meter-label-row">
+            <span>😊 Happiness</span>
+            <strong id="dash-happy-val">92%</strong>
+          </div>
+          <div class="meter-track">
+            <div id="dash-happy-bar" class="meter-fill happy-fill" style="width: 92%"></div>
+          </div>
+        </div>
         <div class="meter-block">
           <div class="meter-label-row">
             <span>🌿 Env. Health</span>
@@ -251,6 +265,14 @@
 
       <div id="dash-warnings" class="dash-warnings">
         <div class="warning-ok">✅ All village ecosystems are thriving!</div>
+      </div>
+
+      <div id="dash-level-section" class="dash-challenges-section">
+        <div class="challenges-header">
+          <span>🎯 Level 1 Goals</span>
+          <span id="level-goal-count" class="challenges-count">0 / 3</span>
+        </div>
+        <div id="dash-level-goals" class="challenges-list"></div>
       </div>
 
       <div id="dash-challenges-section" class="dash-challenges-section">
@@ -318,8 +340,35 @@
       </div>
     </footer>
 
+    <!-- Guided Visual Tutorial Banner (Level 1) -->
+    <div id="guided-tip-banner" class="guided-tip hud-hidden" aria-live="polite">
+      <span id="guided-tip-icon" class="guided-tip-icon">💡</span>
+      <span id="guided-tip-text" class="guided-tip-text">Level 1 Guide: Pick any eco-building below and place it on the meadow!</span>
+      <button id="btn-dismiss-tip" class="icon-btn" title="Hide Guide">✕</button>
+    </div>
+
     <!-- Toast Notification -->
     <div id="toast-container" aria-live="polite"></div>
+
+    <!-- Level 2 Unlocked Celebration Modal -->
+    <div id="level-up-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="levelup-title">
+      <div class="modal-card levelup-card">
+        <div class="modal-header">
+          <h2 id="levelup-title">🎉 Level 2 Unlocked!</h2>
+          <button id="btn-close-levelup" class="icon-btn" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <p><strong>Amazing stewardship!</strong> You mastered construction, demolition, resource management, and pollution control in Level 1.</p>
+          <ul>
+            <li><strong>Harmony Reward:</strong> <code>+25 Wood</code>, <code>+25 Stone</code>, <code>+20 Food</code> &amp; <code>+20 Water</code></li>
+            <li><strong>Level 2 Target:</strong> Grow your expanding valley while keeping <strong>Env. Health ≥ 85%</strong>, <strong>Happiness ≥ 85%</strong> &amp; <strong>Pollution ≤ 15%</strong>.</li>
+          </ul>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-continue-level2" class="primary-btn">Enter Level 2! 🚀</button>
+        </div>
+      </div>
+    </div>
 
     <!-- In-Game Help Modal -->
     <div id="help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
