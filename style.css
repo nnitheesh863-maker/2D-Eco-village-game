@@ -23,6 +23,7 @@
   --radius-lg: 20px;
   --radius-md: 14px;
   --radius-sm: 10px;
+  --top-hud-bottom: 84px;
   --font-sans: "Segoe UI", "Nunito", "Trebuchet MS", system-ui, sans-serif;
 }
 
@@ -356,14 +357,14 @@ body {
 
 /* ---------- Top HUD ---------- */
 #top-hud {
-  top: 14px;
-  left: 14px;
-  right: 14px;
-  padding: 8px 16px;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  padding: 6px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -400,19 +401,19 @@ body {
 .resource-bar {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
 .res-pill {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   background: var(--pill-bg);
   border: 1.5px solid rgba(145, 118, 92, 0.18);
-  padding: 5px 11px;
+  padding: 4px 9px;
   border-radius: 999px;
-  font-size: 0.84rem;
+  font-size: 0.8rem;
 }
 
 .res-label {
@@ -490,11 +491,13 @@ body {
   border-color: var(--accent-coral);
 }
 
-/* ---------- Ecosystem Management Dashboard (Left) ---------- */
+/* ---------- Ecosystem Management Dashboard (Left, strictly below Top HUD) ---------- */
 #eco-dashboard {
-  top: 86px;
-  left: 14px;
+  top: var(--top-hud-bottom);
+  left: 12px;
   width: 268px;
+  max-height: calc(100vh - var(--top-hud-bottom) - 102px);
+  overflow-y: auto;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -577,6 +580,10 @@ body {
   background: linear-gradient(90deg, #f7c95c, #f08a7e);
 }
 
+.waste-fill {
+  background: linear-gradient(90deg, #5eb9d4, #6dc97d);
+}
+
 .dash-flows {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -648,9 +655,11 @@ body {
 
 /* ---------- Inspector Panel (Right, below Journal) ---------- */
 #inspector-panel {
-  top: 308px;
-  right: 14px;
+  top: calc(var(--top-hud-bottom) + 186px);
+  right: 12px;
   width: 266px;
+  max-height: calc(100vh - var(--top-hud-bottom) - 288px);
+  overflow-y: auto;
   padding: 14px;
 }
 
@@ -701,16 +710,16 @@ body {
   flex-wrap: wrap;
 }
 
-/* ---------- Event Log Panel (Right) ---------- */
+/* ---------- Event Log Panel (Right, strictly below Top HUD) ---------- */
 #event-log-panel {
-  top: 88px;
-  right: 14px;
-  width: 256px;
-  max-height: 210px;
-  padding: 11px 13px;
+  top: var(--top-hud-bottom);
+  right: 12px;
+  width: 266px;
+  max-height: 174px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .log-header {

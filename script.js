@@ -227,16 +227,66 @@
       compost: {
         id: "compost",
         name: "Eco Compost",
-        icon: "♻️",
+        icon: "🌱",
         radius: 30,
-        desc: "Tidy rounded recycling bins reducing pollution & producing Materials.",
+        isWaste: true,
+        wasteCapacity: 6,
+        desc: "Organic compost bins converting village waste into rich soil & Materials.",
         cost: { wood: 12, materials: 8 },
         popCap: 0,
-        energyUse: 1,
+        energyUse: 0,
         ecoImpact: 5,
         pollutionDelta: -6,
         consumes: {},
-        produces: { materials: 2 }
+        produces: { materials: 2.2 }
+      },
+      recycling: {
+        id: "recycling",
+        name: "Recycling Center",
+        icon: "♻️",
+        radius: 36,
+        isWaste: true,
+        wasteCapacity: 10,
+        desc: "Cheerful sorting station that cuts pollution & turns waste into Stone & Wood.",
+        cost: { wood: 18, materials: 16 },
+        popCap: 0,
+        energyUse: 1,
+        ecoImpact: 8,
+        pollutionDelta: -10,
+        consumes: {},
+        produces: { materials: 3.2, wood: 1.5 }
+      },
+      biogas: {
+        id: "biogas",
+        name: "Biogas Digester",
+        icon: "🫧",
+        radius: 32,
+        isWaste: true,
+        wasteCapacity: 8,
+        desc: "Rounded clean-tech dome turning organic waste into Clean Energy & Materials.",
+        cost: { wood: 14, materials: 20 },
+        popCap: 0,
+        energyUse: -3,
+        ecoImpact: 7,
+        pollutionDelta: -8,
+        consumes: {},
+        produces: { materials: 1.8 }
+      },
+      wastehub: {
+        id: "wastehub",
+        name: "Zero-Waste Hub",
+        icon: "🏭",
+        radius: 40,
+        isWaste: true,
+        wasteCapacity: 14,
+        desc: "High-capacity eco facility recovering Materials, Wood & pure greywater from waste.",
+        cost: { wood: 24, materials: 26 },
+        popCap: 0,
+        energyUse: 2,
+        ecoImpact: 11,
+        pollutionDelta: -14,
+        consumes: {},
+        produces: { materials: 4.0, wood: 2.0, water: 1.6 }
       },
       hall: {
         id: "hall",
@@ -496,6 +546,8 @@
         { id: "apiary", x: 750, y: 1190 },
         { id: "greenhouse", x: 1095, y: 1165 },
         { id: "harvester", x: 1255, y: 925 },
+        { id: "compost", x: 1465, y: 695 },
+        { id: "recycling", x: 1585, y: 740 },
         { id: "solar", x: 1580, y: 380 },
         { id: "wind", x: 1695, y: 420 },
         { id: "nursery", x: 645, y: 540 }
@@ -523,6 +575,8 @@
       this.popCap = 11;
       this.netEnergy = 0;
       this.pollution = 8;
+      this.villageWaste = 8;
+      this.wasteCapacity = 16;
       this.ecoScore = 94;
       this.flows = { wood: 0, materials: 0, food: 0, water: 0 };
       this.day = 1;
@@ -1108,7 +1162,9 @@
       let popCap = 3; // Base town plaza capacity for initial villagers
       let energyNet = 0;
       let buildingEco = 0;
-      let pollutionScore = 12 + this.state.population * 1.4;
+      let pollutionScore = 10 + this.state.population * 1.4;
+      let villageWaste = Math.max(2, this.state.population * 1.3);
+      let wasteCapacity = 0;
       const evEffect = this.state.activeEvent?.effect || null;
 
       for (const b of this.state.buildings) {
@@ -1123,11 +1179,27 @@
         buildingEco += def.ecoImpact + (level - 1) * 2;
         const pDelta = def.pollutionDelta || 0;
         pollutionScore += pDelta < 0 ? pDelta * (1 + (level - 1) * 0.3) : pDelta;
+
+        // Track waste generation & recycling capacity
+        if (b.id === "cottage") villageWaste += 2.2;
+        else if (b.id === "hall") villageWaste += 1.8;
+        else if (b.id === "farm" || b.id === "plantation") villageWaste += 1.0;
+
+        if (def.isWaste && def.wasteCapacity) {
+          wasteCapacity += def.wasteCapacity * (1 + (level - 1) * 0.45);
+        }
       }
 
       const treeCount = this.state.props.filter((p) => p.type === "tree").length;
       this.state.popCap = popCap;
       this.state.netEnergy = Math.round(energyNet);
+      this.state.villageWaste = Math.round(villageWaste);
+      this.state.wasteCapacity = Math.round(wasteCapacity);
+
+      // Unprocessed waste adds pollution; surplus recycling capacity improves health
+      const wasteDeficit = Math.max(0, villageWaste - wasteCapacity);
+      const wasteSurplusBonus = wasteCapacity >= villageWaste ? Math.min(10, (wasteCapacity - villageWaste) * 0.6) : 0;
+      pollutionScore += wasteDeficit * 2.4;
 
       // Energy deficit increases pollution; trees & eco buildings lower it
       if (this.state.netEnergy < 0) {
@@ -1136,7 +1208,7 @@
       pollutionScore -= Math.min(18, treeCount * 0.22);
       this.state.pollution = Math.max(0, Math.min(100, Math.round(pollutionScore)));
 
-      const baseEco = 64 + Math.min(20, treeCount * 0.35) + Math.min(28, buildingEco * 0.8);
+      const baseEco = 64 + Math.min(20, treeCount * 0.35) + Math.min(28, buildingEco * 0.75) + wasteSurplusBonus;
       const pollutionPenalty = this.state.pollution * 0.45;
       const eventBonus = evEffect === "ecoBoost" ? 6 : 0;
       this.state.ecoScore = Math.max(0, Math.min(100, Math.round(baseEco - pollutionPenalty + eventBonus)));
@@ -1382,7 +1454,10 @@
         case "solar": this.drawSolar(ctx); break;
         case "wind": this.drawWind(ctx, time, b.phase); break;
         case "nursery": this.drawNursery(ctx, time); break;
-        case "compost": this.drawCompost(ctx); break;
+        case "compost": this.drawCompost(ctx, time); break;
+        case "recycling": this.drawRecycling(ctx, time); break;
+        case "biogas": this.drawBiogas(ctx, time); break;
+        case "wastehub": this.drawWasteHub(ctx, time); break;
         case "hall": this.drawHall(ctx, time); break;
       }
 
@@ -1829,19 +1904,133 @@
       this.drawTree(ctx, { x: 0, y: 6, scale: 0.78, tint: 1, seed: 3 }, time);
     },
 
-    drawCompost(ctx) {
+    drawCompost(ctx, time) {
       ctx.strokeStyle = CONFIG.PALETTE.outline;
       ctx.lineWidth = 2;
 
       ctx.fillStyle = "#c29b70";
-      this.drawRoundedRect(ctx, -18, -8, 16, 18, 5);
+      this.drawRoundedRect(ctx, -19, -8, 17, 18, 6);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = "#85cf8f";
-      this.drawRoundedRect(ctx, 2, -8, 16, 18, 5);
+      this.drawRoundedRect(ctx, 2, -8, 17, 18, 6);
       ctx.fill();
       ctx.stroke();
+
+      // Cute sprouting leaf on compost bin
+      const bob = Math.sin(time * 2.2) * 0.9;
+      ctx.fillStyle = "#68b86a";
+      ctx.beginPath();
+      ctx.ellipse(-10.5, -13 + bob, 4, 2.2, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(10.5, -13 - bob, 4, 2.2, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    },
+
+    drawRecycling(ctx, time) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      // Pastel cream building base
+      ctx.fillStyle = "#f7f3e8";
+      this.drawRoundedRect(ctx, -24, -10, 48, 22, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cheerful sky-mint slanted roof
+      ctx.fillStyle = "#77c9a6";
+      ctx.beginPath();
+      ctx.moveTo(-27, -8);
+      ctx.quadraticCurveTo(0, -28, 27, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 3 color-coded sorting bins in front
+      const bins = [
+        { x: -12, c: "#88c9e8" },
+        { x: 0, c: "#85cf8f" },
+        { x: 12, c: "#fae084" }
+      ];
+      for (const bin of bins) {
+        ctx.fillStyle = bin.c;
+        this.drawRoundedRect(ctx, bin.x - 4.5, 2, 9, 10, 3);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Gently rotating white recycle icon badge
+      ctx.save();
+      ctx.translate(0, -14);
+      ctx.rotate(time * 0.9);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.5, 0.3, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.restore();
+    },
+
+    drawBiogas(ctx, time) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      // Warm stone pad
+      ctx.fillStyle = "#d9d0be";
+      this.drawRoundedRect(ctx, -22, 0, 44, 14, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Plump turquoise-mint digester dome
+      ctx.fillStyle = "#72d1c9";
+      ctx.beginPath();
+      ctx.arc(0, 1, 18, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Soft rising clean-energy bubbles
+      for (let i = 0; i < 3; i++) {
+        const lift = (time * 0.8 + i * 0.33) % 1;
+        ctx.fillStyle = `rgba(216, 247, 250, ${(0.8 * (1 - lift)).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(-6 + i * 6, -16 - lift * 16, 2.5 + lift * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+
+    drawWasteHub(ctx, time) {
+      ctx.strokeStyle = CONFIG.PALETTE.outline;
+      ctx.lineWidth = 2;
+
+      // Large rounded eco-hub structure
+      ctx.fillStyle = "#fff6e5";
+      this.drawRoundedRect(ctx, -30, -14, 60, 26, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      // Dual mint & sky-blue curved roofs
+      ctx.fillStyle = "#6bc49c";
+      this.drawRoundedRect(ctx, -32, -22, 34, 12, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#6dbad9";
+      this.drawRoundedRect(ctx, -2, -26, 34, 16, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Clean solar leaf emblem on front
+      const glow = 0.8 + 0.2 * Math.sin(time * 2.5);
+      ctx.fillStyle = `rgba(155, 224, 181, ${glow.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(0, -1, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#489659";
+      ctx.beginPath();
+      ctx.ellipse(0, -1, 4, 2.2, -0.5, 0, Math.PI * 2);
+      ctx.fill();
     },
 
     drawHall(ctx, time) {
@@ -2472,6 +2661,8 @@
         dashHealthBar: document.getElementById("dash-health-bar"),
         dashPollutionVal: document.getElementById("dash-pollution-val"),
         dashPollutionBar: document.getElementById("dash-pollution-bar"),
+        dashWasteVal: document.getElementById("dash-waste-val"),
+        dashWasteBar: document.getElementById("dash-waste-bar"),
         dashWaterRate: document.getElementById("dash-water-rate"),
         dashFoodRate: document.getElementById("dash-food-rate"),
         dashEnergyRate: document.getElementById("dash-energy-rate"),
@@ -2492,8 +2683,26 @@
       this.buildPalette();
       this.bindControls();
       this.bindBus();
+      this.initHudLayoutSync();
       this.refresh();
       this.renderLogs();
+    }
+
+    initHudLayoutSync() {
+      const topHud = document.getElementById("top-hud");
+      if (!topHud) return;
+      const sync = () => {
+        const rect = topHud.getBoundingClientRect();
+        if (rect.height > 0) {
+          document.documentElement.style.setProperty("--top-hud-bottom", `${Math.ceil(rect.bottom + 12)}px`);
+        }
+      };
+      sync();
+      if (typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver(sync);
+        ro.observe(topHud);
+      }
+      window.addEventListener("resize", sync);
     }
 
     buildPalette() {
@@ -2637,6 +2846,14 @@
       this.el.dashPollutionVal.textContent = `${poll}%`;
       this.el.dashPollutionBar.style.width = `${poll}%`;
 
+      const vWaste = this.state.villageWaste || 0;
+      const wCap = this.state.wasteCapacity || 0;
+      const wastePct = vWaste > 0 ? Math.min(100, Math.round((wCap / vWaste) * 100)) : 100;
+      if (this.el.dashWasteVal && this.el.dashWasteBar) {
+        this.el.dashWasteVal.textContent = `${wCap} / ${vWaste}`;
+        this.el.dashWasteBar.style.width = `${wastePct}%`;
+      }
+
       const setRate = (el, val, suffix = "/s") => {
         const sign = val >= 0 ? "+" : "";
         el.textContent = `${sign}${val.toFixed(1)}${suffix}`;
@@ -2663,7 +2880,10 @@
         warnings.push("⚠️ Energy deficit — build Solar Panels or Windmill!");
       }
       if (poll >= 40) {
-        warnings.push("⚠️ Pollution rising — build Eco Compost or Flower Park!");
+        warnings.push("⚠️ Pollution rising — build Recycling Center or Compost!");
+      }
+      if (vWaste > wCap) {
+        warnings.push(`⚠️ Unprocessed waste (${vWaste - wCap}) — add recycling capacity!`);
       }
       if (health < 65) {
         warnings.push("⚠️ Env. Health low — plant Tree Groves or upgrade!");
@@ -2735,6 +2955,14 @@
           this.addStatRow("Weather", pct(cond.weather));
           this.addStatRow("Env. & Pollination", `${pct(cond.env)}${cond.pollinated ? " 🐝" : ""}`);
           this.addStatRow("Total Crop Yield", `${pct(cond.total)}`);
+        }
+
+        if (bDef.isWaste) {
+          const cap = Math.round((bDef.wasteCapacity || 0) * (1 + (level - 1) * 0.45));
+          const pCut = Math.round(Math.abs(bDef.pollutionDelta || 0) * (1 + (level - 1) * 0.3));
+          this.addStatRow("Waste Capacity", `${cap} units`);
+          this.addStatRow("Pollution Cut", `-${pCut}%`);
+          this.addStatRow("Town Coverage", `${this.state.wasteCapacity} / ${this.state.villageWaste}`);
         }
 
         this.addStatRow("Eco Impact", `+${ecoGain} Harmony (Lv.${level}/3)`);
