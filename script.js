@@ -808,7 +808,8 @@
     }
 
     getBuildingMultiplier(b, evEffect) {
-      let mult = 1.0;
+      const level = b.level || 1;
+      let mult = 1.0 + (level - 1) * 0.35;
       const nearRiver = WorldGeometry.isNearRiver(b.x, b.y, 95);
       if (b.id === "farm") {
         if (nearRiver) mult += 0.35;
@@ -824,6 +825,40 @@
       return mult;
     }
 
+    getUpgradeCost(b) {
+      const def = CONFIG.BUILDINGS[b.id];
+      const level = b.level || 1;
+      const cost = {};
+      for (const [res, amt] of Object.entries(def.cost)) {
+        cost[res] = Math.max(4, Math.round(amt * 0.7 * level));
+      }
+      return cost;
+    }
+
+    upgradeBuilding(b) {
+      const level = b.level || 1;
+      if (level >= 3) {
+        this.bus.emit("toast", { message: "Already at maximum Eco Level!", warn: true });
+        return false;
+      }
+      const cost = this.getUpgradeCost(b);
+      if (!this.state.canAfford(cost)) {
+        this.bus.emit("toast", { message: "Not enough Wood or Stone to upgrade.", warn: true });
+        return false;
+      }
+
+      this.state.spend(cost);
+      b.level = level + 1;
+      const def = CONFIG.BUILDINGS[b.id];
+
+      this.state.spawnParticles(b.x, b.y - 12, CONFIG.PALETTE.pastelButter, 14);
+      this.state.addFloatingText(b.x, b.y - 38, `Upgraded Lv.${b.level}! ✨`, "#468a54");
+      this.state.addLog(`✨ Upgraded ${def.name} to Lv.${b.level} (+Eco Harmony)!`);
+      this.recalculateStats();
+      this.bus.emit("ui:refresh");
+      return true;
+    }
+
     recalculateStats() {
       let popCap = 3; // Base town plaza capacity for initial 3 villagers
       let energyNet = 0;
@@ -832,13 +867,14 @@
 
       for (const b of this.state.buildings) {
         const def = CONFIG.BUILDINGS[b.id];
+        const level = b.level || 1;
         popCap += def.popCap;
         if (def.energyUse < 0) {
           energyNet += Math.abs(def.energyUse) * this.getBuildingMultiplier(b, evEffect);
         } else {
           energyNet -= def.energyUse;
         }
-        buildingEco += def.ecoImpact;
+        buildingEco += def.ecoImpact + (level - 1) * 2;
       }
 
       const treeCount = this.state.props.filter((p) => p.type === "tree").length;
@@ -1087,6 +1123,20 @@
         case "nursery": this.drawNursery(ctx, time); break;
         case "compost": this.drawCompost(ctx); break;
         case "hall": this.drawHall(ctx, time); break;
+      }
+
+      if ((b.level || 1) > 1) {
+        ctx.fillStyle = "rgba(255, 250, 238, 0.92)";
+        ctx.strokeStyle = CONFIG.PALETTE.outline;
+        ctx.lineWidth = 1.5;
+        this.drawRoundedRect(ctx, -14, -34, 28, 14, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#c9892b";
+        ctx.font = "bold 9px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`★Lv.${b.level}`, 0, -27);
       }
 
       ctx.restore();
@@ -1592,12 +1642,47 @@
 
       if (selectedEntity) {
         const e = selectedEntity.entity;
-        const r = selectedEntity.kind === "building" ? CONFIG.BUILDINGS[e.id].radius : e.radius;
-        ctx.strokeStyle = CONFIG.PALETTE.pastelButter;
-        ctx.lineWidth = 3;
+        const baseR = selectedEntity.kind === "building" ? CONFIG.BUILDINGS[e.id].radius : e.radius;
+        const pulse = Math.sin(this.time * 4.2) * 3;
+
+        // Soft glowing cartoon selection halo
+        ctx.fillStyle = "rgba(250, 224, 132, 0.22)";
         ctx.beginPath();
-        ctx.arc(e.x, e.y, r + 6, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, baseR + 10 + pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = CONFIG.PALETTE.pastelButter;
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, baseR + 7 + pulse * 0.6, 0, Math.PI * 2);
         ctx.stroke();
+
+        // 4 cheerful orbiting cartoon sparkles
+        for (let i = 0; i < 4; i++) {
+          const ang = this.time * 1.4 + (i * Math.PI) / 2;
+          const sx = e.x + Math.cos(ang) * (baseR + 12 + pulse * 0.5);
+          const sy = e.y + Math.sin(ang) * (baseR + 12 + pulse * 0.5);
+          ctx.fillStyle = i % 2 === 0 ? CONFIG.PALETTE.cream : CONFIG.PALETTE.pastelMint;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Subtle hover highlight when pointing at a building or prop in Inspect mode
+      if (hoveredPos && activeTool === "select") {
+        const hoverHit = this.sim.findEntityAt(hoveredPos.x, hoveredPos.y);
+        if (hoverHit && hoverHit.entity !== selectedEntity?.entity) {
+          const he = hoverHit.entity;
+          const hr = hoverHit.kind === "building" ? CONFIG.BUILDINGS[he.id].radius : he.radius;
+          ctx.strokeStyle = "rgba(255, 250, 240, 0.75)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.arc(he.x, he.y, hr + 5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       }
 
       if (hoveredPos && activeTool.startsWith("build:")) {
@@ -2034,17 +2119,65 @@
       if (hit.kind === "building") {
         const b = hit.entity;
         const bDef = CONFIG.BUILDINGS[b.id];
-        this.el.inspectorTitle.textContent = `${bDef.icon} ${bDef.name}`;
-        this.el.inspectorDesc.textContent = bDef.desc;
-        this.addStatRow("Built", `Day ${b.builtDay}`);
-        this.addStatRow("Eco Harmony", `+${bDef.ecoImpact}`);
-        if (bDef.popCap) this.addStatRow("Housing", `+${bDef.popCap} Villagers`);
+        const level = b.level || 1;
+        const ecoGain = bDef.ecoImpact + (level - 1) * 2;
 
+        this.el.inspectorTitle.textContent = `${bDef.icon} ${bDef.name} (Lv.${level})`;
+        this.el.inspectorDesc.textContent = bDef.desc;
+
+        this.addStatRow("Purpose", bDef.popCap ? `Houses ${bDef.popCap} Villagers` : "Eco Infrastructure");
+        if (bDef.energyUse > 0) {
+          this.addStatRow("Consumption", `-${bDef.energyUse} ⚡ Energy`);
+        } else if (bDef.energyUse < 0) {
+          this.addStatRow("Clean Output", `+${Math.abs(bDef.energyUse)} ⚡ Energy`);
+        } else {
+          this.addStatRow("Consumption", "Zero Energy");
+        }
+
+        const prodEntries = Object.entries(bDef.produces);
+        if (prodEntries.length > 0) {
+          const prodText = prodEntries.map(([r, v]) => `+${(v * (1 + (level - 1) * 0.35)).toFixed(1)} ${r}`).join(", ");
+          this.addStatRow("Production", prodText);
+        }
+
+        this.addStatRow("Eco Impact", `+${ecoGain} Harmony (Lv.${level}/3)`);
+
+        // Upgrade Ecosystem Contribution button
+        if (level < 3) {
+          const upCost = this.sim.getUpgradeCost(b);
+          const upText = Object.entries(upCost).map(([r, v]) => `${v}${r === "wood" ? "🪵" : "🪨"}`).join(" ");
+          const upBtn = document.createElement("button");
+          upBtn.className = "ctrl-btn";
+          upBtn.style.background = "rgba(155, 224, 181, 0.55)";
+          upBtn.textContent = `⬆️ Upgrade Eco (${upText})`;
+          upBtn.addEventListener("click", () => {
+            if (this.sim.upgradeBuilding(b)) {
+              this.openInspector(hit);
+            }
+          });
+          this.el.inspectorActions.appendChild(upBtn);
+        } else {
+          this.addStatRow("Eco Tier", "★ Maxed Harmony");
+        }
+
+        // Quick Construction shortcut
+        const buildMoreBtn = document.createElement("button");
+        buildMoreBtn.className = "ctrl-btn";
+        buildMoreBtn.textContent = `🏗️ Build Another`;
+        buildMoreBtn.addEventListener("click", () => {
+          this.state.activeTool = `build:${b.id}`;
+          this.refreshToolButtons();
+          this.showToast(`Click meadow to place another ${bDef.name}`);
+        });
+        this.el.inspectorActions.appendChild(buildMoreBtn);
+
+        // Demolition action
         const clearBtn = document.createElement("button");
         clearBtn.className = "ctrl-btn danger";
-        clearBtn.textContent = "🧹 Clear (50% Refund)";
+        clearBtn.textContent = "🧹 Demolish (50% Refund)";
         clearBtn.addEventListener("click", () => {
           this.sim.demolishAt(b.x, b.y);
+          this.state.selectedEntity = null;
           this.el.inspector.classList.add("hidden");
         });
         this.el.inspectorActions.appendChild(clearBtn);
