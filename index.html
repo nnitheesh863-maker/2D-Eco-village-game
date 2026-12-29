@@ -110,6 +110,11 @@
       </div>
 
       <div id="resource-bar" class="resource-bar" role="status" aria-live="polite">
+        <div class="res-pill coins-pill" title="Village Funds / Eco Coins">
+          <span class="res-icon">🪙</span>
+          <span class="res-label">Coins</span>
+          <strong id="res-coins">120</strong>
+        </div>
         <div class="res-pill" title="Wood">
           <span class="res-icon">🪵</span>
           <span class="res-label">Wood</span>
@@ -139,6 +144,11 @@
           <span class="res-icon">🧑‍🌾</span>
           <span class="res-label">Pop</span>
           <strong id="res-pop">0/0</strong>
+        </div>
+        <div class="res-pill" title="Employed / Total Jobs">
+          <span class="res-icon">👷</span>
+          <span class="res-label">Jobs</span>
+          <strong id="res-jobs">0/0</strong>
         </div>
         <div class="res-pill bio-pill" title="Village Biodiversity">
           <span class="res-icon">🦋</span>
@@ -261,7 +271,19 @@
           <span class="flow-name">🪵🪨 Mat.</span>
           <strong id="dash-mat-rate" class="flow-rate positive">+0.0/s</strong>
         </div>
+        <div class="flow-card">
+          <span class="flow-name">🪙 Economy</span>
+          <strong id="dash-coins-rate" class="flow-rate positive">+0.0/s</strong>
+        </div>
+        <div class="flow-card">
+          <span class="flow-name">👷 Jobs</span>
+          <strong id="dash-jobs-rate" class="flow-rate positive">100%</strong>
+        </div>
       </div>
+
+      <button id="btn-eco-grant" class="eco-grant-btn hidden" title="Claim sustainable recovery funds">
+        💚 Claim Eco Recovery Grant (+40🪙 +12🪵 +12🪨)
+      </button>
 
       <div id="dash-warnings" class="dash-warnings">
         <div class="warning-ok">✅ All village ecosystems are thriving!</div>

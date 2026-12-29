@@ -37,10 +37,31 @@
     },
 
     INITIAL_RESOURCES: {
+      coins: 120,
       wood: 80,
       materials: 60,
       food: 55,
       water: 55
+    },
+
+    ECONOMY: {
+      hall: { income: 2.2, upkeep: 0.4, jobs: 2 },
+      cottage: { income: 1.0, upkeep: 0.3, jobs: 0 },
+      farm: { income: 2.0, upkeep: 0.5, jobs: 1 },
+      plantation: { income: 2.8, upkeep: 0.7, jobs: 1 },
+      greenhouse: { income: 2.6, upkeep: 0.9, jobs: 1 },
+      apiary: { income: 1.6, upkeep: 0.3, jobs: 1 },
+      garden: { income: 0.6, upkeep: 0.4, jobs: 0 },
+      harvester: { income: 0.5, upkeep: 0.5, jobs: 0 },
+      irrigation: { income: 0.4, upkeep: 0.6, jobs: 1 },
+      solar: { income: 1.2, upkeep: 0.4, jobs: 0 },
+      wind: { income: 1.5, upkeep: 0.5, jobs: 0 },
+      nursery: { income: 1.3, upkeep: 0.4, jobs: 1 },
+      compost: { income: 1.1, upkeep: 0.4, jobs: 1 },
+      recycling: { income: 2.2, upkeep: 0.8, jobs: 1 },
+      biogas: { income: 2.0, upkeep: 0.7, jobs: 1 },
+      wastehub: { income: 3.0, upkeep: 1.0, jobs: 2 },
+      legacy: { income: 0.2, upkeep: 1.6, jobs: 1 }
     },
 
     PALETTE: {
@@ -637,6 +658,9 @@
       this.resources = { ...CONFIG.INITIAL_RESOURCES };
       this.population = 5; // 3 original tiny villagers + 2 more = 5 tiny people strolling!
       this.popCap = 11;
+      this.jobsTotal = 0;
+      this.jobsFilled = 0;
+      this.employmentPct = 100;
       this.netEnergy = 0;
       this.pollution = 8;
       this.biodiversity = 90;
@@ -657,7 +681,7 @@
       this.level3Done = false;
       this.tipDismissed = false;
       this.ecoScore = 94;
-      this.flows = { wood: 0, materials: 0, food: 0, water: 0 };
+      this.flows = { coins: 0, wood: 0, materials: 0, food: 0, water: 0 };
       this.day = 1;
       this.dayProgress = 0.16;
       this.speed = 1;
@@ -1281,11 +1305,15 @@
     }
 
     processEconomyTick() {
-      const net = { wood: 0, materials: 0, food: 0, water: 0 };
+      const net = { coins: 0, wood: 0, materials: 0, food: 0, water: 0 };
       const evEffect = this.state.activeEvent?.effect || null;
+      const lvlUpkeepScale = 1 + ((this.state.level || 1) - 1) * 0.18;
+      const empBoost = 0.8 + (Math.min(100, this.state.employmentPct ?? 100) / 100) * 0.25;
 
       for (const b of this.state.buildings) {
         const def = CONFIG.BUILDINGS[b.id];
+        const econ = CONFIG.ECONOMY[b.id] || { income: 0.5, upkeep: 0.4, jobs: 0 };
+        const lvl = b.level || 1;
         let mult = this.getBuildingMultiplier(b, evEffect);
 
         if (def.isAgri) {
@@ -1294,24 +1322,46 @@
           b.growth = Math.min(1, (b.growth || 0.3) + 0.045 * Math.min(1.5, cond.total));
         }
 
+        // Employment subtly boosts output when jobs are filled
+        const effectiveMult = mult * empBoost;
         for (const [res, amt] of Object.entries(def.produces)) {
-          net[res] = (net[res] || 0) + amt * 0.2 * mult;
+          net[res] = (net[res] || 0) + amt * 0.2 * effectiveMult;
         }
         for (const [res, amt] of Object.entries(def.consumes || {})) {
           net[res] = (net[res] || 0) - amt * 0.2;
         }
+
+        // Revenue vs. maintenance expenses (scaled slightly higher on Levels 2 & 3)
+        const bIncome = econ.income * (1 + (lvl - 1) * 0.3) * 0.3;
+        const bUpkeep = econ.upkeep * lvlUpkeepScale * 0.3;
+        net.coins += (bIncome - bUpkeep);
       }
 
       const popUse = this.state.population * 0.06;
       net.food -= popUse;
       net.water -= popUse;
+      // Community stewardship tax from happy villagers
+      net.coins += this.state.population * 0.08 * ((this.state.happiness ?? 85) / 100);
 
       this.state.flows = net;
+      this.state.resources.coins = Math.max(0, (this.state.resources.coins ?? 120) + net.coins);
       this.state.resources.wood = Math.max(0, this.state.resources.wood + net.wood);
       this.state.resources.materials = Math.max(0, this.state.resources.materials + net.materials);
       this.state.resources.food = Math.max(0, this.state.resources.food + net.food);
       this.state.resources.water = Math.max(0, this.state.resources.water + net.water);
 
+      this.recalculateStats();
+      this.bus.emit("ui:refresh");
+    }
+
+    claimEcoGrant() {
+      const s = this.state;
+      s.resources.coins = (s.resources.coins ?? 0) + 40;
+      s.resources.wood += 12;
+      s.resources.materials += 12;
+      s.addLog("💚 Received Eco Recovery Grant (+40🪙 +12🪵 +12🪨).");
+      this.bus.emit("toast", { message: "Eco Recovery Grant claimed! (+40🪙 +12🪵 +12🪨)" });
+      this.notifyVillagers("💚", 2.4);
       this.recalculateStats();
       this.bus.emit("ui:refresh");
     }
@@ -1395,6 +1445,7 @@
 
     recalculateStats() {
       let popCap = 3; // Base town plaza capacity for initial villagers
+      let jobsTotal = 0;
       let energyNet = 0;
       let buildingEco = 0;
       let pollutionScore = 10 + this.state.population * 1.4;
@@ -1406,8 +1457,10 @@
 
       for (const b of this.state.buildings) {
         const def = CONFIG.BUILDINGS[b.id];
+        const econ = CONFIG.ECONOMY[b.id] || { jobs: 0 };
         const level = b.level || 1;
         popCap += def.popCap;
+        jobsTotal += econ.jobs;
         if (def.energyUse < 0) {
           energyNet += Math.abs(def.energyUse) * this.getBuildingMultiplier(b, evEffect);
         } else {
@@ -1458,6 +1511,9 @@
       const overbuilding = Math.max(0, Math.round((this.state.buildings.length - (12 + greenSupports)) * 2.5));
 
       this.state.popCap = popCap;
+      this.state.jobsTotal = jobsTotal;
+      this.state.jobsFilled = Math.min(this.state.population, jobsTotal);
+      this.state.employmentPct = jobsTotal > 0 ? Math.min(100, Math.round((this.state.jobsFilled / jobsTotal) * 100)) : 100;
       this.state.netEnergy = Math.round(energyNet);
       this.state.villageWaste = Math.round(villageWaste);
       this.state.wasteCapacity = Math.round(wasteCapacity);
@@ -1824,9 +1880,10 @@
       const res = prop.type === "tree" ? "wood" : "materials";
       const amt = prop.type === "tree" ? 14 : 12;
       this.state.resources[res] += amt;
+      this.state.resources.coins = (this.state.resources.coins ?? 0) + 5;
 
       this.state.spawnParticles(prop.x, prop.y, CONFIG.PALETTE.pastelButter, 12);
-      this.state.addFloatingText(prop.x, prop.y - 24, `+${amt} ${res}`, "#8f6218");
+      this.state.addFloatingText(prop.x, prop.y - 24, `+${amt} ${res} +5🪙`, "#8f6218");
       this.state.gatheredCount = (this.state.gatheredCount || 0) + 1;
       this.recalculateStats();
       this.bus.emit("ui:refresh");
@@ -1845,10 +1902,12 @@
       const level = b.level || 1;
       const refundParts = [];
       for (const [res, amt] of Object.entries(def.cost)) {
-        const refund = Math.floor(amt * (0.5 + (level - 1) * 0.3));
+        const refund = Math.floor(amt * (0.6 + (level - 1) * 0.3));
         this.state.resources[res] += refund;
         refundParts.push(`+${refund}${res === "wood" ? "🪵" : "🪨"}`);
       }
+      this.state.resources.coins = (this.state.resources.coins ?? 0) + 8 * level;
+      refundParts.push(`+${8 * level}🪙`);
 
       if (!this.state.demolishingFX) this.state.demolishingFX = [];
       this.state.demolishingFX.push({ building: { ...b }, progress: 0 });
@@ -3470,12 +3529,14 @@
 
       this.el = {
         tier: document.getElementById("village-tier"),
+        coins: document.getElementById("res-coins"),
         wood: document.getElementById("res-wood"),
         materials: document.getElementById("res-materials"),
         food: document.getElementById("res-food"),
         water: document.getElementById("res-water"),
         energy: document.getElementById("res-energy"),
         pop: document.getElementById("res-pop"),
+        jobs: document.getElementById("res-jobs"),
         happiness: document.getElementById("res-happiness"),
         bio: document.getElementById("res-bio"),
         pollution: document.getElementById("res-pollution"),
@@ -3502,6 +3563,9 @@
         dashFoodRate: document.getElementById("dash-food-rate"),
         dashEnergyRate: document.getElementById("dash-energy-rate"),
         dashMatRate: document.getElementById("dash-mat-rate"),
+        dashCoinsRate: document.getElementById("dash-coins-rate"),
+        dashJobsRate: document.getElementById("dash-jobs-rate"),
+        ecoGrantBtn: document.getElementById("btn-eco-grant"),
         dashWarnings: document.getElementById("dash-warnings"),
         challengesCount: document.getElementById("challenges-count"),
         challengesList: document.getElementById("dash-challenges-list"),
@@ -3640,6 +3704,7 @@
       const closeLvl = () => this.el.levelUpModal?.classList.add("hidden");
       document.getElementById("btn-close-levelup")?.addEventListener("click", closeLvl);
       document.getElementById("btn-continue-level2")?.addEventListener("click", closeLvl);
+      this.el.ecoGrantBtn?.addEventListener("click", () => this.sim.claimEcoGrant());
     }
 
     bindBus() {
@@ -3683,12 +3748,14 @@
 
     refresh() {
       const r = this.state.resources;
+      if (this.el.coins) this.el.coins.textContent = Math.floor(r.coins ?? 120);
       this.el.wood.textContent = Math.floor(r.wood);
       this.el.materials.textContent = Math.floor(r.materials);
       this.el.food.textContent = Math.floor(r.food);
       this.el.water.textContent = Math.floor(r.water);
       this.el.energy.textContent = (this.state.netEnergy >= 0 ? "+" : "") + this.state.netEnergy;
       this.el.pop.textContent = `${this.state.population}/${this.state.popCap}`;
+      if (this.el.jobs) this.el.jobs.textContent = `${this.state.jobsFilled ?? 0}/${this.state.jobsTotal ?? 0}`;
       if (this.el.happiness) this.el.happiness.textContent = `${this.state.happiness ?? 92}%`;
       if (this.el.bio) this.el.bio.textContent = `${this.state.biodiversity ?? 90}%`;
       this.el.pollution.textContent = `${this.state.pollution}%`;
@@ -3767,6 +3834,17 @@
       this.el.dashEnergyRate.classList.toggle("positive", this.state.netEnergy >= 0);
       this.el.dashEnergyRate.classList.toggle("negative", this.state.netEnergy < 0);
       setRate(this.el.dashMatRate, flows.wood + flows.materials);
+      if (this.el.dashCoinsRate) setRate(this.el.dashCoinsRate, flows.coins || 0);
+      if (this.el.dashJobsRate) {
+        const emp = this.state.employmentPct ?? 100;
+        this.el.dashJobsRate.textContent = `${emp}%`;
+        this.el.dashJobsRate.classList.toggle("positive", emp >= 70);
+        this.el.dashJobsRate.classList.toggle("negative", emp < 70);
+      }
+      if (this.el.ecoGrantBtn) {
+        const lowFunds = (this.state.resources.coins ?? 120) < 25 || this.state.resources.wood < 12 || this.state.resources.materials < 10;
+        this.el.ecoGrantBtn.classList.toggle("hidden", !lowFunds);
+      }
 
       // Clear ecosystem warnings
       const warnings = [];

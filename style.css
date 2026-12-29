@@ -740,6 +740,29 @@ body {
   color: #c24b40;
 }
 
+.coins-pill {
+  border-color: rgba(247, 201, 92, 0.55);
+  background: rgba(252, 238, 178, 0.58);
+}
+
+.eco-grant-btn {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1.5px solid #58b86d;
+  background: linear-gradient(135deg, #dff5db, #bcebc8);
+  color: #2f6b3c;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.eco-grant-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.03);
+}
+
 .dash-warnings {
   display: flex;
   flex-direction: column;
